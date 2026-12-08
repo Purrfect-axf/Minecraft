@@ -1,84 +1,139 @@
-# MC Server Cockpit v2 (`mc-dashboard-v2`)
+# MC Server Cockpit
 
-แผงควบคุมและบริหารเซิร์ฟเวอร์ Minecraft บน Windows ออกแบบใหม่ในสไตล์ **Graphite Ops-Cockpit** แยกตัวออกจาก v1 ชัดเจนเพื่อให้เปรียบเทียบความเร็วและใช้งานร่วมกันได้ทันที
+แผงควบคุมเซิร์ฟเวอร์ Minecraft บน Windows ผ่านหน้าเว็บ คุมได้หลายเครื่องจากที่เดียว เพื่อนแค่โหลดไฟล์ `.exe` ไฟล์เดียว เปิดแล้วเครื่องก็โผล่บนแดชบอร์ดของเจ้าของทันที
 
-- **Runtime & Backend**: **Bun 1.4.3** + **Hono** + **Native `Bun.serve` WebSocket (`/ws`)** + **`bun:sqlite` (WAL Mode)**
-- **Frontend**: **React 19** + **TypeScript** + **Tailwind CSS v4 (`@tailwindcss/vite`)** build ลง `dist/client/` แบบ **Zero-CDN** (ใช้งานออฟไลน์ในวง LAN ได้ 100%)
-- **พอร์ตเริ่มต้น**: **`3090`** (ไม่ชนกับ v1 ที่พอร์ต `3080`)
+[![Release](https://img.shields.io/github/v/release/Purrfect-axf/Minecraft?label=release)](https://github.com/Purrfect-axf/Minecraft/releases/latest)
+[![Build](https://github.com/Purrfect-axf/Minecraft/actions/workflows/release.yml/badge.svg)](https://github.com/Purrfect-axf/Minecraft/actions/workflows/release.yml)
 
----
-
-## จุดเด่นและการอัปเกรดเทียบกับ v1
-
-| หัวข้อ | v1 (`mc-dashboard`) | v2 (`mc-dashboard-v2`) |
-|---|---|---|
-| **การตอบสนองเวลาสลับเซิร์ฟเวอร์ / อ่านสถานะ** | อ่านสถิติและ PowerShell scan ตามคำขอ (~1,000–2,500ms) | Background Telemetry Sampler (2s) + Batched Process Scan (10s) เสิร์ฟจาก cache **`< 10ms`** |
-| **การอัปเดต Console และสถานะสด** | SSE / Polling หลายจุด | **Multiplexed WebSocket (`/ws`)** เส้นเดียว ส่ง `telemetry:tick`, `servers:status`, `console:replay`, `console:lines` (batch 50ms), `job:progress` |
-| **Console Log** | DOM รายบรรทัดทั่วไป | **60fps Virtualized ANSI/Minecraft Console** เก็บสูงสุด 5,000 บรรทัด จูนจานสี 16 สีบนพื้น `#070a0e` + กรอง `INFO`/`WARN`/`ERROR` + ค้นหา/กระโดดตำแหน่ง |
-| **ฐานข้อมูลประวัติ** | อ่านเขียนไฟล์ JSONL | **`bun:sqlite` (WAL)** เก็บ Telemetry ย้อนหลัง (`2m` / `15m` / `1h`) และ Audit Log แบบค้นหาเร็ว |
-| **กราฟ & การปรับแต่งเซิร์ฟเวอร์** | — | กราฟ SVG 3 ตัวสด (CPU / RAM / TPS+ผู้เล่น), Live MOTD Editor + ครอป `server-icon.png` 64x64 ผ่าน `<canvas>`, ตัวช่วยสร้าง **Aikar's JVM Flags** + สำรอง `.bak` อัตโนมัติ, Player Profile Cards พร้อม Local SVG fallback |
-| **Tactile UI & Progress** | Progress animation แบบทั่วไป | Tactile Press (`scale(0.97)` + radial press highlight), GPU `scaleX` progress bars, GPU tab indicator (`translateX` + `scaleX`), รองรับ `prefers-reduced-motion` |
+**[⬇ ดาวน์โหลด mc-dashboard-win-x64.exe (เวอร์ชันล่าสุด)](https://github.com/Purrfect-axf/Minecraft/releases/latest/download/mc-dashboard-win-x64.exe)**
 
 ---
 
-## วิธีติดตั้งและเปิดใช้งาน
+## ทำอะไรได้บ้าง
 
-### 1. เตรียมความพร้อม
-- ติดตั้ง **Bun** (ทดสอบบน `Bun 1.4.3` สำหรับ Windows) และ **Java** สำหรับรันเซิร์ฟเวอร์ Minecraft
-- เข้าไปที่โฟลเดอร์โปรเจกต์แล้วติดตั้ง dependencies และ build frontend ครั้งแรก:
+| หมวด | ความสามารถ |
+|---|---|
+| **คุมเซิร์ฟเวอร์** | เปิด/ปิด/รีสตาร์ต, Console สด (สีครบ, กรอง INFO/WARN/ERROR, ค้นหา), สร้างเซิร์ฟเวอร์ใหม่ผ่าน Wizard |
+| **สถานะสด** | กราฟ CPU / RAM / TPS / จำนวนผู้เล่น อัปเดตผ่าน WebSocket ไม่ต้องรีเฟรชหน้า |
+| **ผู้เล่น** | รายชื่อออนไลน์, OP / Whitelist, ดูและแก้ Inventory, สถิติผู้เล่น, แชตสด |
+| **ม็อด & ปลั๊กอิน** | ค้นหาและติดตั้งจาก Modrinth / CurseForge พร้อมลง dependency ให้, ส่งออก `.mrpack` ให้ฝั่ง client, ตัวช่วยอัปเกรดเวอร์ชัน |
+| **โลก & ไฟล์** | สลับโลก, ตั้งเวลางานอัตโนมัติ, จัดการไฟล์, Backup / Restore |
+| **ปรับแต่ง** | แก้ `server.properties` ทั้งไฟล์, MOTD + ไอคอนเซิร์ฟเวอร์, ตัวช่วยตั้ง JVM Flags (Aikar), หน้าตรวจวินิจฉัยปัญหา |
+| **หลายเครื่อง** | คุมเครื่องเพื่อนผ่าน Radmin VPN / LAN จาก Sidebar เดียว, เชิญเครื่องใหม่แบบไม่ต้องตั้งค่า |
+| **ทีมงาน** | เพิ่มผู้ช่วยดูแลแบบแบ่งสิทธิ์ `Admin` / `Moderator` / `Viewer` |
+| **แจ้งเตือน** | ส่งสถานะเซิร์ฟเวอร์เข้า Discord Webhook (ไม่บังคับ) |
+
+---
+
+## เริ่มใช้งาน
+
+### ภาพรวม
+
+```mermaid
+flowchart LR
+    O["เครื่องเจ้าของ (Owner)"] -- "ส่ง owner-invite.json" --> F["เครื่องเพื่อน"]
+    F -- "เปิด .exe + ตั้งรหัสผ่าน" --> R["ลงทะเบียนอัตโนมัติ"]
+    R -- "Radmin VPN / LAN" --> O
+    GH["GitHub Releases"] -. "อัปเดต .exe" .-> F
+```
+
+### ฝั่งเพื่อน (เครื่องที่จะเปิดเซิร์ฟเวอร์)
+
+1. **เตรียมเครื่อง**: ลง **Java** ให้ตรงรุ่นเซิร์ฟเวอร์ (เช่น Java 21+) และเข้าวง **Radmin VPN** เดียวกับเจ้าของ (หรืออยู่ LAN เดียวกัน)
+2. **วางไฟล์**: โหลด [`mc-dashboard-win-x64.exe`](https://github.com/Purrfect-axf/Minecraft/releases/latest/download/mc-dashboard-win-x64.exe) ใส่โฟลเดอร์ใหม่ (เช่น `C:\MCDashboard\`) แล้ววาง `owner-invite.json` ที่เจ้าของส่งมาไว้โฟลเดอร์เดียวกัน
+3. **เปิดโปรแกรม**: ดับเบิลคลิก `.exe` → เบราว์เซอร์เปิดหน้าตั้งค่าเอง → ตั้งรหัสผ่าน → กด **เริ่มต้นใช้งาน**
+
+เสร็จแล้วเครื่องจะโผล่บน Sidebar ของเจ้าของทันที ถ้าตอนนั้นเครื่องเจ้าของปิดอยู่ โปรแกรมจะลองส่งซ้ำเองจนกว่าจะเชื่อมได้
+
+> [!TIP]
+> - Windows SmartScreen เตือนตอนเปิดครั้งแรก: กด **More info → Run anyway**
+> - Firewall ถามสิทธิ์: กด **Allow access** (เจ้าของต้องเชื่อมเข้าพอร์ต `3090`)
+> - ไม่มีไฟล์ `owner-invite.json`: วางโค้ดเชิญ `MCINVITE:v1:...` ในหน้าตั้งค่าแทนได้
+
+### ฝั่งเจ้าของ (Owner)
+
+1. ไปที่ **ตั้งค่า → เครื่องลูก & รีโมต**
+2. การ์ด **0. ชวนเพื่อนเชื่อมต่ออัตโนมัติ** → กด **ดาวน์โหลดไฟล์ owner-invite.json** (หรือคัดลอกโค้ด `MCINVITE`)
+3. ส่งไฟล์ให้เพื่อนพร้อมลิงก์ดาวน์โหลดด้านบน
+
+อยากหยุดรับเครื่องใหม่ กด **พักการรับเชิญ** ถ้าไฟล์เชิญหลุดไปคนอื่น กด **รีเซ็ตรหัสเชิญ** แล้วไฟล์เก่าจะใช้ไม่ได้ทันที
+
+> [!IMPORTANT]
+> ห้ามอัปโหลด `owner-invite.json` ขึ้น GitHub หรือที่สาธารณะ ไฟล์นี้มี IP และรหัสเชิญของเครื่องเจ้าของ
+
+### เพิ่มผู้ช่วยดูแล (ไม่ต้องลงโปรแกรม)
+
+**ตั้งค่า → สิทธิ์ผู้ใช้งาน (Staff) → เพิ่มผู้ใช้** เลือก Role แล้วส่ง `http://<IP Radmin VPN>:3090` พร้อม username/password ให้เขาล็อกอินจากเบราว์เซอร์
+
+---
+
+## อัปเดตเวอร์ชัน
+
+- **ฝั่งใช้งาน**: **ตั้งค่า → เครื่องลูก & รีโมต → เช็กอัปเดต** โปรแกรมโหลด `.exe` ใหม่จาก GitHub Releases ตรวจ SHA-256 สลับไฟล์ และรีสตาร์ตเอง (เจ้าของสั่งแทนเครื่องเพื่อนจาก Sidebar ได้)
+- **ฝั่งปล่อยเวอร์ชัน**: แก้ `version` ใน `package.json` ให้ตรงกับแท็ก แล้ว push แท็ก
 
 ```powershell
-cd C:\Users\ADMIN\OpenBot\Shared\mc-dashboard-v2
+git commit -am "Release v2.1.0"
+git tag v2.1.0
+git push origin main --tags
+```
+
+GitHub Actions ([`release.yml`](.github/workflows/release.yml)) จะ typecheck → build → test → คอมไพล์ `.exe` + `.sha256` → สร้าง Release ให้เอง
+
+> [!WARNING]
+> เลข `version` ใน `package.json` ต้องตรงกับแท็กเสมอ ถ้าไม่ตรง โปรแกรมจะเห็นว่ามีอัปเดตใหม่ตลอดเวลา
+
+---
+
+## สำหรับนักพัฒนา
+
+**Stack**: Bun 1.4.3 · Hono · Native WebSocket (`/ws`) · `bun:sqlite` (WAL) · React 19 · TypeScript · Tailwind CSS v4 · Vite (Zero-CDN ใช้ออฟไลน์ได้)
+
+### รันจากซอร์สโค้ด
+
+```powershell
 bun install
 bun run build
+copy .env.example .env   # แล้วตั้ง DASHBOARD_PASSWORD และ MC_SERVERS_PATH
+bun run start            # หรือดับเบิลคลิก Start-Dashboard-v2.bat
 ```
 
-### 2. ตั้งค่า `.env` (แนะนำ)
-คัดลอก `.env.example` เป็น `.env` แล้วกำหนดรหัสผ่าน Dashboard ที่คาดเดายาก:
+เปิด `http://127.0.0.1:3090` (โหมดนี้อัปเดตผ่าน `git pull` แทน GitHub Releases)
 
-```env
-DASHBOARD_PASSWORD=รหัสผ่านที่ปลอดภัย
-MC_SERVERS_PATH=E:\MinecraftServer\Server
-HOST=127.0.0.1
-PORT=3090
-# PUBLIC_HOST=192.168.1.100
-MAX_UPLOAD_MB=500
-# DISCORD_WEBHOOK_URL=https://discord.com/api/webhooks/...
-```
+### คำสั่ง
 
-### 3. เปิดใช้งานด้วย `Start-Dashboard-v2.bat`
-ดับเบิลคลิกไฟล์ `Start-Dashboard-v2.bat` (พอร์ตเริ่มต้น `3090`):
-- **โหมด 1 (`127.0.0.1` — แนะนำ)**: เข้าจากเครื่องแม่เท่านั้น (`http://127.0.0.1:3090`)
-- **โหมด 2 (`0.0.0.0` — LAN Access)**: เปิดให้อุปกรณ์อื่นในวง LAN (เช่น มือถือหรือคอมพิวเตอร์เพื่อน) เข้าผ่าน IP ของเครื่องได้
+| คำสั่ง | ใช้ทำอะไร |
+|---|---|
+| `bun run dev` | backend โหมด watch (ใช้คู่ `bun run dev:client`) |
+| `bun run build` | build หน้าเว็บลง `dist/client/` (เทสต์บางตัวต้องใช้ ให้รันก่อน `bun test`) |
+| `bun test` | unit + integration test บนโฟลเดอร์จำลอง ไม่แตะเซิร์ฟเวอร์จริง |
+| `bun run typecheck` | ตรวจ TypeScript |
+| `bun run build:exe` | คอมไพล์ `release/mc-dashboard-win-x64.exe` + `.sha256` |
 
-> **หมายเหตุ**: การปิดหน้าต่าง Dashboard จะ **ไม่** ปิดเซิร์ฟเวอร์ Minecraft ที่กำลังเปิดอยู่ และทุกการทดสอบระหว่างพัฒนาจะไม่แตะต้อง `E:\MinecraftServer\Server` หรือ `mc-dashboard` v1
+### ค่าใน `.env`
+
+| ตัวแปร | ค่าเริ่มต้น | ความหมาย |
+|---|---|---|
+| `DASHBOARD_PASSWORD` | (ต้องตั้ง) | รหัสผ่านเจ้าของ |
+| `MC_SERVERS_PATH` | — | โฟลเดอร์ที่เก็บเซิร์ฟเวอร์ทั้งหมด |
+| `HOST` | `127.0.0.1` | `0.0.0.0` เพื่อให้เครื่องอื่นใน LAN / Radmin เข้าได้ |
+| `PORT` | `3090` | พอร์ตหน้าเว็บ |
+| `PUBLIC_HOST` | — | IP ที่แสดงให้ผู้เล่นใช้ต่อเซิร์ฟเวอร์ |
+| `MAX_UPLOAD_MB` | `500` | ขนาดอัปโหลดสูงสุด |
+| `DISCORD_WEBHOOK_URL` | — | แจ้งเตือนเข้า Discord |
+
+ไฟล์ `.exe` สร้าง `.env` ให้เองจาก Setup Wizard ไม่ต้องแก้มือ
 
 ---
 
-## เช็กลิสต์ความปลอดภัย
-1. **Authentication & Brute-Force Protection**: ตรวจสอบรหัสผ่านด้วย SHA-256 + `crypto.timingSafeEqual`, ออก session cookie แบบ `HttpOnly; SameSite=Strict`, ล็อกอัตราความพยายามล็อกอินผิด 5 ครั้ง / 5 นาที (ตอบกลับ `429` พร้อม `Retry-After`) และเพิกถอน session ทันทีเมื่อ Logout
-2. **Origin & WebSocket Handshake Guard**: ตรวจ `Origin` บน `/api/*` และ `/ws` (อนุญาตเฉพาะ host/พอร์ตที่ตรงกับเซิร์ฟเวอร์หรือ LAN ขณะเปิด `0.0.0.0`) พร้อมตรวจ session token ตั้งแต่ขั้นตอน WebSocket handshake
-3. **Static Asset Isolation**: เสิร์ฟไฟล์หน้าเว็บเฉพาะภายใน `dist/client/` เท่านั้น ไม่เปิดเผยซอร์สโค้ด `.ts`, `.env`, `package.json`, หรือไฟล์ `dashboard.sqlite` (ตอบกลับ `404`)
-4. **Path Traversal, Zip Slip & Injection Protection**:
-   - บังคับผ่าน `ServerPaths` ในทุกคำสั่งไฟล์, backup, icon และ installer
-   - `safeUnzip` ตรวจ `..` / path นอกโฟลเดอร์ / จำกัดจำนวนไฟล์และขนาดรวมเพื่อกัน Zip Slip และ Zip Bomb
-   - ใช้ Allowlist สำหรับ `difficulty` และ `gamemode` ใน Quick Settings และคำสั่งผู้เล่น
-   - แปลง ANSI และรหัสสี Minecraft (`§`/`&`) เป็น React `<span>` elements โดย **ไม่ใช้ `dangerouslySetInnerHTML`**
+## ความปลอดภัย
 
----
+- **ล็อกอิน**: เทียบรหัสแบบ timing-safe, cookie `HttpOnly; SameSite=Strict`, ล็อกผิด 5 ครั้ง/5 นาทีจะถูกพัก (`429`)
+- **เครือข่าย**: ตรวจ `Origin` ทั้ง `/api/*` และ `/ws`, ตรวจ session ตั้งแต่ขั้น WebSocket handshake
+- **เชิญเครื่อง**: รหัสเชิญเทียบแบบ timing-safe, จำกัด 10 ครั้ง/5 นาที, ลบรหัสลับแบบ plaintext ทิ้งหลังลงทะเบียนสำเร็จ, หน้า Setup รับคำสั่งจากเครื่องตัวเองเท่านั้น
+- **ไฟล์**: กัน path traversal, Zip Slip และ Zip Bomb, ไม่เสิร์ฟ `.ts` / `.env` / `package.json` / ฐานข้อมูล
+- **อัปเดต**: บังคับ HTTPS, ตรวจ SHA-256 ก่อนสลับไฟล์, ถ้าพังจะย้อนกลับเป็นตัวเดิม
+- **หน้าเว็บ**: ไม่ใช้ `dangerouslySetInnerHTML` / `innerHTML` / `eval`
 
-## คำสั่งพัฒนาและตรวจสอบคุณภาพ
-
-```powershell
-# ตรวจสอบ TypeScript แบบ Strict
-bun run typecheck
-
-# Build Frontend (React 19 + Vite + Tailwind v4 -> dist/client/)
-bun run build
-
-# รัน Unit + Integration Tests ทั้งหมดบนโฟลเดอร์จำลองแยกอิสระ
-bun test
-
-# รัน Backend ในโหมด Watch ระหว่างพัฒนา (คู่กับ bun run dev:client)
-bun run dev
-```
+> [!NOTE]
+> ปิดหน้าแดชบอร์ดแล้ว เซิร์ฟเวอร์ Minecraft ที่เปิดอยู่ยังรันต่อ

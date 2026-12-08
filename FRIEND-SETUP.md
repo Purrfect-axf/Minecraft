@@ -45,7 +45,7 @@ git tag v2.1.0
 git push origin main --tags
 ```
 
-3. GitHub Actions (`.github/workflows/release.yml`) จะรัน `typecheck`, `bun test`, คอมไพล์ `mc-dashboard-win-x64.exe` + `.sha256` และสร้าง GitHub Release ให้อัตโนมัติ
+3. GitHub Actions (`.github/workflows/release.yml`) จะรัน `typecheck`, `bun run build`, `bun test`, คอมไพล์ `mc-dashboard-win-x64.exe` + `.sha256` และสร้าง GitHub Release ให้อัตโนมัติ
 4. จากนั้น Owner สลับไปเครื่องเพื่อนใน Sidebar → **ตั้งค่า → เครื่องลูก & รีโมต → เช็กอัปเดตจาก GitHub Releases → ดาวน์โหลดและอัปเดต .exe อัตโนมัติ** (ตรวจ SHA-256 และรีสตาร์ตตัวเองให้อัตโนมัติ)
 
 **วิธีที่ 2: คอมไพล์ `.exe` ในเครื่องเอง**
