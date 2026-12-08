@@ -1,0 +1,448 @@
+import React, { useEffect, useRef, useState } from 'react';
+import type { JobProgress } from '../../shared/types.ts';
+import { apiGet, apiPost } from '../lib/api.ts';
+import { Icons } from '../lib/icons.tsx';
+import { GpuProgressBar, TactileButton } from './UiPrimitives.tsx';
+
+type LoaderOption = 'vanilla' | 'paper' | 'fabric' | 'forge' | 'neoforge' | 'modpack';
+
+const LOADERS: Array<{ id: LoaderOption; name: string; desc: string }> = [
+  { id: 'paper', name: 'Paper', desc: 'ลื่นที่สุด + รองรับ Plugins' },
+  { id: 'vanilla', name: 'Vanilla', desc: 'ต้นฉบับจาก Mojang' },
+  { id: 'fabric', name: 'Fabric', desc: 'ม็อดสมัยใหม่ เบาเร็ว' },
+  { id: 'forge', name: 'Forge', desc: 'ม็อดแพ็กคลาสสิก' },
+  { id: 'neoforge', name: 'NeoForge', desc: 'Forge ยุคใหม่ (1.20.1+)' },
+  { id: 'modpack', name: 'Modpack (.zip)', desc: 'ลิงก์ .zip หรืออัปโหลดไฟล์' },
+];
+
+export function CreateServerWizard({
+  open,
+  activeJob,
+  onClose,
+  onCreated,
+  onToast,
+}: {
+  open: boolean;
+  activeJob: JobProgress | null;
+  onClose: () => void;
+  onCreated: (serverName: string) => void;
+  onToast: (kind: 'success' | 'error' | 'warning' | 'info', msg: string) => void;
+}) {
+  const [name, setName] = useState('');
+  const [loader, setLoader] = useState<LoaderOption>('paper');
+  const [versions, setVersions] = useState<string[]>([]);
+  const [gameVersion, setGameVersion] = useState('');
+  const [loaderVersions, setLoaderVersions] = useState<string[]>([]);
+  const [loaderVersion, setLoaderVersion] = useState('');
+  const [ram, setRam] = useState(4);
+  const [port, setPort] = useState(25565);
+
+  const [modpackSourceMode, setModpackSourceMode] = useState<'url' | 'file'>('url');
+  const [modpackUrl, setModpackUrl] = useState('');
+  const [modpackFile, setModpackFile] = useState<File | null>(null);
+
+  const [loadingVersions, setLoadingVersions] = useState(false);
+  const [submitting, setSubmitting] = useState(false);
+  const [jobId, setJobId] = useState<string | null>(null);
+  const [polledJob, setPolledJob] = useState<JobProgress | null>(null);
+  const [errorMsg, setErrorMsg] = useState('');
+  const onCloseRef = useRef(onClose);
+  onCloseRef.current = onClose;
+
+  // Reset & initialize on open
+  useEffect(() => {
+    if (!open) {
+      setSubmitting(false);
+      setJobId(null);
+      setPolledJob(null);
+      setErrorMsg('');
+      setModpackFile(null);
+      return;
+    }
+
+    let cancelled = false;
+    apiGet<{ port: number }>('/api/servers/next-port')
+      .then((res) => {
+        if (!cancelled && res.port) setPort(res.port);
+      })
+      .catch(() => {});
+
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') onCloseRef.current();
+    };
+    window.addEventListener('keydown', onKey);
+    return () => {
+      cancelled = true;
+      window.removeEventListener('keydown', onKey);
+    };
+  }, [open]);
+
+  useEffect(() => {
+    if (!open || loader === 'modpack') {
+      setVersions([]);
+      setGameVersion('');
+      return;
+    }
+    let cancelled = false;
+    setLoadingVersions(true);
+    apiGet<{ versions: string[] }>(
+      `/api/servers/versions?loader=${encodeURIComponent(loader)}`,
+    )
+      .then((res) => {
+        if (cancelled) return;
+        const list = res.versions || [];
+        setVersions(list);
+        setGameVersion(list[0] || '');
+      })
+      .catch(() => {
+        if (!cancelled) setVersions([]);
+      })
+      .finally(() => {
+        if (!cancelled) setLoadingVersions(false);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [open, loader]);
+
+  useEffect(() => {
+    if (
+      !open ||
+      !gameVersion ||
+      (loader !== 'paper' && loader !== 'fabric' && loader !== 'forge')
+    ) {
+      setLoaderVersions([]);
+      setLoaderVersion('');
+      return;
+    }
+    let cancelled = false;
+    apiGet<{ versions: string[] }>(
+      `/api/servers/loader-versions?loader=${encodeURIComponent(
+        loader,
+      )}&gameVersion=${encodeURIComponent(gameVersion)}`,
+    )
+      .then((res) => {
+        if (!cancelled) {
+          setLoaderVersions(res.versions || []);
+          setLoaderVersion('');
+        }
+      })
+      .catch(() => {
+        if (!cancelled) setLoaderVersions([]);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [open, loader, gameVersion]);
+
+  const effectiveJob =
+    activeJob && activeJob.id === jobId ? activeJob : polledJob;
+
+  // Fallback status poll while job running (completes even if WS drops mid-install)
+  useEffect(() => {
+    if (!open || !jobId) return;
+    if (effectiveJob?.status === 'done' || effectiveJob?.status === 'error') return;
+
+    const timer = setInterval(() => {
+      apiGet<{ job: JobProgress }>(`/api/servers/create-status/${jobId}`)
+        .then((res) => {
+          if (res.job) setPolledJob(res.job);
+        })
+        .catch(() => {});
+    }, 1500);
+    return () => clearInterval(timer);
+  }, [open, jobId, effectiveJob?.status]);
+
+  useEffect(() => {
+    if (!effectiveJob || effectiveJob.id !== jobId) return;
+    if (effectiveJob.status === 'done') {
+      onToast('success', effectiveJob.message || `สร้างเซิร์ฟเวอร์ "${effectiveJob.serverName}" สำเร็จ`);
+      onCreated(effectiveJob.serverName);
+      onClose();
+    } else if (effectiveJob.status === 'error') {
+      setErrorMsg(effectiveJob.error || 'สร้างเซิร์ฟเวอร์ไม่สำเร็จ');
+      setSubmitting(false);
+    }
+  }, [effectiveJob?.status, effectiveJob?.id, jobId]);
+
+  if (!open) return null;
+
+  const trimmedName = name.trim();
+  const isNameInvalid = trimmedName.length > 0 && !/^[a-zA-Z0-9_-]+$/.test(trimmedName);
+
+  const handleSubmit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!trimmedName || isNameInvalid || submitting) return;
+
+    setSubmitting(true);
+    setErrorMsg('');
+    try {
+      let res: { jobId: string; job: JobProgress };
+      if (loader === 'modpack' && modpackSourceMode === 'file') {
+        if (!modpackFile) {
+          throw new Error('กรุณาเลือกไฟล์ .zip ของ Modpack');
+        }
+        const formData = new FormData();
+        formData.append('name', trimmedName);
+        formData.append('loader', loader);
+        formData.append('ram', String(ram));
+        formData.append('port', String(port));
+        formData.append('modpackFile', modpackFile);
+        res = await apiPost('/api/servers/create', formData);
+      } else {
+        res = await apiPost('/api/servers/create', {
+          name: trimmedName,
+          loader,
+          gameVersion,
+          loaderVersion: loaderVersion || undefined,
+          ram,
+          port,
+          modpackUrl: loader === 'modpack' ? modpackUrl.trim() : undefined,
+        });
+      }
+      setJobId(res.jobId);
+      setPolledJob(res.job);
+    } catch (err) {
+      setErrorMsg((err as Error).message);
+      setSubmitting(false);
+    }
+  };
+
+  return (
+    <div
+      className="modal-backdrop"
+      role="dialog"
+      aria-modal="true"
+      aria-labelledby="create-wizard-title"
+      onClick={(e) => {
+        if (e.target === e.currentTarget) onClose();
+      }}
+    >
+      <div className="modal-box max-w-2xl p-5 overflow-hidden">
+        <div className="flex items-center justify-between gap-2 pb-3 border-b border-slate-800">
+          <h2 id="create-wizard-title" className="text-base font-semibold m-0">
+            สร้างเซิร์ฟเวอร์ Minecraft ใหม่
+          </h2>
+          <button
+            type="button"
+            className="btn-icon"
+            onClick={onClose}
+            aria-label="ปิดหน้าต่างสร้างเซิร์ฟเวอร์"
+          >
+            <Icons.X size={16} />
+          </button>
+        </div>
+
+        <form onSubmit={handleSubmit} className="flex-1 overflow-y-auto py-4 space-y-4 pr-1">
+          <div>
+            <label className="block text-xs font-medium text-slate-300 mb-1">
+              ชื่อเซิร์ฟเวอร์ (ตัวอักษรอังกฤษ ตัวเลข _ - ห้ามเว้นวรรค)
+            </label>
+            <input
+              type="text"
+              className="input mono"
+              placeholder="เช่น Survival_2026"
+              value={name}
+              onChange={(e) => setName(e.target.value.replace(/\s+/g, ''))}
+              disabled={submitting}
+              required
+            />
+            {isNameInvalid ? (
+              <p className="text-xs text-red-400 m-0 mt-1">
+                ใช้ได้เฉพาะ a-z, A-Z, 0-9, _ และ - เท่านั้น
+              </p>
+            ) : null}
+          </div>
+
+          <div>
+            <div className="text-xs font-medium text-slate-300 mb-1.5">
+              เลือกรูปแบบ (Loader / Modpack)
+            </div>
+            <div className="grid grid-cols-2 sm:grid-cols-3 gap-2">
+              {LOADERS.map((item) => {
+                const selected = loader === item.id;
+                return (
+                  <button
+                    key={item.id}
+                    type="button"
+                    disabled={submitting}
+                    onClick={() => setLoader(item.id)}
+                    className={`interactive-row text-left rounded-lg border p-2.5 cursor-pointer ${
+                      selected
+                        ? 'border-blue-500 bg-blue-500/15'
+                        : 'border-slate-800 bg-[#0d1218]'
+                    }`}
+                  >
+                    <div className="text-sm font-semibold text-slate-100">
+                      {item.name}
+                    </div>
+                    <div className="text-[11px] text-slate-400 mt-0.5">
+                      {item.desc}
+                    </div>
+                  </button>
+                );
+              })}
+            </div>
+          </div>
+
+          {loader === 'modpack' ? (
+            <div className="space-y-2.5 rounded-lg border border-slate-800 bg-[#0d1218] p-3">
+              <div className="flex items-center gap-2">
+                <button
+                  type="button"
+                  onClick={() => setModpackSourceMode('url')}
+                  className={`btn btn-xs ${
+                    modpackSourceMode === 'url' ? 'btn-primary' : 'btn-secondary'
+                  }`}
+                >
+                  ลิงก์ URL (.zip)
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setModpackSourceMode('file')}
+                  className={`btn btn-xs ${
+                    modpackSourceMode === 'file' ? 'btn-primary' : 'btn-secondary'
+                  }`}
+                >
+                  อัปโหลดไฟล์ .zip
+                </button>
+              </div>
+
+              {modpackSourceMode === 'url' ? (
+                <input
+                  type="url"
+                  className="input mono"
+                  placeholder="https://example.com/modpack-server.zip"
+                  value={modpackUrl}
+                  onChange={(e) => setModpackUrl(e.target.value)}
+                  disabled={submitting}
+                  required
+                />
+              ) : (
+                <input
+                  type="file"
+                  accept=".zip,application/zip"
+                  className="input"
+                  disabled={submitting}
+                  onChange={(e) => setModpackFile(e.target.files?.[0] || null)}
+                />
+              )}
+            </div>
+          ) : (
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+              <div>
+                <label className="block text-xs text-slate-400 mb-1">
+                  เวอร์ชันเกม {loadingVersions ? '(กำลังโหลด...)' : ''}
+                </label>
+                <select
+                  className="input mono"
+                  value={gameVersion}
+                  disabled={submitting || loadingVersions}
+                  onChange={(e) => setGameVersion(e.target.value)}
+                >
+                  {versions.map((v) => (
+                    <option key={v} value={v}>
+                      {v}
+                    </option>
+                  ))}
+                </select>
+              </div>
+
+              {loaderVersions.length > 0 ? (
+                <div>
+                  <label className="block text-xs text-slate-400 mb-1">
+                    Build / Loader Version
+                  </label>
+                  <select
+                    className="input mono"
+                    value={loaderVersion}
+                    disabled={submitting}
+                    onChange={(e) => setLoaderVersion(e.target.value)}
+                  >
+                    <option value="">แนะนำล่าสุด (อัตโนมัติ)</option>
+                    {loaderVersions.slice(0, 40).map((lv) => (
+                      <option key={lv} value={lv}>
+                        {lv}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+              ) : null}
+            </div>
+          )}
+
+          <div className="grid grid-cols-2 gap-3">
+            <div>
+              <label className="block text-xs text-slate-400 mb-1">RAM (GB)</label>
+              <input
+                type="number"
+                min={1}
+                max={64}
+                className="input tabular-nums"
+                value={ram}
+                disabled={submitting}
+                onChange={(e) => setRam(Math.max(1, Number(e.target.value) || 4))}
+              />
+            </div>
+            <div>
+              <label className="block text-xs text-slate-400 mb-1">Server Port</label>
+              <input
+                type="number"
+                min={1024}
+                max={65535}
+                className="input mono tabular-nums"
+                value={port}
+                disabled={submitting}
+                onChange={(e) => setPort(Number(e.target.value) || 25565)}
+              />
+            </div>
+          </div>
+
+          {effectiveJob ? (
+            <div className="rounded-lg border border-blue-500/35 bg-[#0d1218] p-3 space-y-2">
+              <div className="flex items-center justify-between text-xs">
+                <span className="font-medium text-blue-200">
+                  {effectiveJob.step}
+                </span>
+                <span className="tabular-nums text-slate-300">
+                  {effectiveJob.progress}%
+                </span>
+              </div>
+              <GpuProgressBar
+                percent={effectiveJob.progress}
+                label="ความคืบหน้าการสร้างเซิร์ฟเวอร์"
+              />
+              <p className="text-xs text-slate-400 m-0">{effectiveJob.message}</p>
+            </div>
+          ) : null}
+
+          {errorMsg ? (
+            <div className="rounded-lg border border-red-500/40 bg-red-500/10 px-3 py-2 text-xs text-red-200">
+              {errorMsg}
+            </div>
+          ) : null}
+
+          <div className="flex justify-end gap-2 pt-2 border-t border-slate-800">
+            <TactileButton
+              type="button"
+              className="btn btn-secondary"
+              onClick={onClose}
+            >
+              ปิด
+            </TactileButton>
+            <TactileButton
+              type="submit"
+              className="btn btn-primary"
+              pending={submitting}
+              pendingText="กำลังติดตั้ง..."
+              disabled={!trimmedName || isNameInvalid || submitting}
+            >
+              <Icons.Plus size={15} />
+              <span>เริ่มสร้างเซิร์ฟเวอร์</span>
+            </TactileButton>
+          </div>
+        </form>
+      </div>
+    </div>
+  );
+}

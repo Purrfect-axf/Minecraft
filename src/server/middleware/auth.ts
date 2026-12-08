@@ -1,0 +1,590 @@
+import crypto from 'node:crypto';
+import type { MiddlewareHandler } from 'hono';
+import type {
+  AuthUser,
+  DashboardPermissions,
+  DashboardRole,
+  StaffRole,
+} from '../../shared/types.ts';
+import { parseCookies } from './cookies.ts';
+
+const DEFAULT_SESSION_TTL_MS = 12 * 60 * 60 * 1000;
+const DEFAULT_MAX_ATTEMPTS = 5;
+const DEFAULT_WINDOW_MS = 5 * 60 * 1000;
+const DEFAULT_CLEANUP_INTERVAL_MS = 15 * 60 * 1000;
+const SCRYPT_KEY_LEN = 64;
+const SCRYPT_PREFIX = 'scrypt';
+
+export const VALID_ROLES: readonly DashboardRole[] = [
+  'owner',
+  'admin',
+  'moderator',
+  'viewer',
+];
+
+export const VALID_STAFF_ROLES: readonly StaffRole[] = [
+  'admin',
+  'moderator',
+  'viewer',
+];
+
+export function isStaffRole(value: unknown): value is StaffRole {
+  return (
+    value === 'admin' || value === 'moderator' || value === 'viewer'
+  );
+}
+
+export function getPermissionsForRole(
+  role: DashboardRole,
+): DashboardPermissions {
+  if (role === 'owner' || role === 'admin') {
+    return {
+      canControlLifecycle: true,
+      canForceKill: true,
+      canSendCommand: true,
+      canSendChat: true,
+      canModeratePlayers: true,
+      canManageServers: true,
+      canManageFiles: true,
+      canManageMods: true,
+      canDeleteBackups: true,
+      canManageUsers: true,
+    };
+  }
+  if (role === 'moderator') {
+    return {
+      canControlLifecycle: true,
+      canForceKill: false,
+      canSendCommand: true,
+      canSendChat: true,
+      canModeratePlayers: true,
+      canManageServers: false,
+      canManageFiles: false,
+      canManageMods: false,
+      canDeleteBackups: false,
+      canManageUsers: false,
+    };
+  }
+  return {
+    canControlLifecycle: false,
+    canForceKill: false,
+    canSendCommand: false,
+    canSendChat: false,
+    canModeratePlayers: false,
+    canManageServers: false,
+    canManageFiles: false,
+    canManageMods: false,
+    canDeleteBackups: false,
+    canManageUsers: false,
+  };
+}
+
+export function getForbiddenMessage(role: string): string {
+  return `บัญชีระดับ "${role}" ไม่มีสิทธิ์ดำเนินการนี้`;
+}
+
+export function hashPassword(password: string): string {
+  const salt = crypto.randomBytes(16).toString('hex');
+  const derived = crypto
+    .scryptSync(String(password), salt, SCRYPT_KEY_LEN)
+    .toString('hex');
+  return `${SCRYPT_PREFIX}:${salt}:${derived}`;
+}
+
+export function verifyPasswordHash(password: string, stored: string): boolean {
+  if (typeof stored !== 'string' || !stored.length || !password.length) {
+    return false;
+  }
+  const parts = stored.split(':');
+  if (parts.length !== 3 || parts[0] !== SCRYPT_PREFIX) {
+    return false;
+  }
+  const [, salt, expectedHex] = parts;
+  if (!salt || !expectedHex || expectedHex.length !== SCRYPT_KEY_LEN * 2) {
+    return false;
+  }
+  try {
+    const expectedBuf = Buffer.from(expectedHex, 'hex');
+    const actualBuf = crypto.scryptSync(password, salt, SCRYPT_KEY_LEN);
+    if (actualBuf.length !== expectedBuf.length) {
+      return false;
+    }
+    return crypto.timingSafeEqual(actualBuf, expectedBuf);
+  } catch {
+    return false;
+  }
+}
+
+export interface SessionInfo {
+  username: string;
+  role: DashboardRole;
+  createdAt: number;
+  expiresAt: number;
+}
+
+export interface StaffAuthLookupRecord {
+  id: number;
+  username: string;
+  role: StaffRole;
+  passwordHash: string;
+  enabled: boolean;
+}
+
+export interface SecurityOptions {
+  sessionTtlMs?: number;
+  maxAttempts?: number;
+  windowMs?: number;
+  cleanupIntervalMs?: number;
+  nowFn?: () => number;
+  lookupUser?: (username: string) => StaffAuthLookupRecord | null;
+  onStaffLogin?: (userId: number) => void;
+  validateNodeToken?: (token: string) => boolean;
+}
+
+export type LoginAttemptResult =
+  | {
+      ok: true;
+      token: string;
+      user: AuthUser;
+      permissions: DashboardPermissions;
+    }
+  | { ok: false; status: 401; error: string }
+  | { ok: false; status: 429; retryAfterSeconds: number; error: string };
+
+function sha256(value: string): Buffer {
+  return crypto.createHash('sha256').update(String(value)).digest();
+}
+
+export class SecurityManager {
+  public readonly sessions = new Map<string, SessionInfo>();
+  private readonly password: string;
+  private readonly sessionTtlMs: number;
+  private readonly maxAttempts: number;
+  private readonly windowMs: number;
+  private readonly nowFn: () => number;
+  private lookupUser?: (username: string) => StaffAuthLookupRecord | null;
+  private onStaffLogin?: (userId: number) => void;
+  private validateNodeToken?: (token: string) => boolean;
+  private readonly loginFailures = new Map<
+    string,
+    { failures: number[]; blockedUntil: number }
+  >();
+  private cleanupTimer: ReturnType<typeof setInterval> | null = null;
+
+  constructor(password: string, options: SecurityOptions = {}) {
+    this.password = String(password || '');
+    this.sessionTtlMs = options.sessionTtlMs ?? DEFAULT_SESSION_TTL_MS;
+    this.maxAttempts = options.maxAttempts ?? DEFAULT_MAX_ATTEMPTS;
+    this.windowMs = options.windowMs ?? DEFAULT_WINDOW_MS;
+    this.nowFn = options.nowFn ?? (() => Date.now());
+    this.lookupUser = options.lookupUser;
+    this.onStaffLogin = options.onStaffLogin;
+    this.validateNodeToken = options.validateNodeToken;
+
+    const cleanupIntervalMs =
+      options.cleanupIntervalMs ?? DEFAULT_CLEANUP_INTERVAL_MS;
+    if (cleanupIntervalMs > 0) {
+      this.cleanupTimer = setInterval(
+        () => this.cleanupExpiredSessions(),
+        cleanupIntervalMs,
+      );
+      if (typeof this.cleanupTimer.unref === 'function') {
+        this.cleanupTimer.unref();
+      }
+    }
+  }
+
+  setUserLookup(
+    lookupUser?: (username: string) => StaffAuthLookupRecord | null,
+    onStaffLogin?: (userId: number) => void,
+  ): void {
+    this.lookupUser = lookupUser;
+    this.onStaffLogin = onStaffLogin;
+  }
+
+  setNodeTokenValidator(fn?: (token: string) => boolean): void {
+    this.validateNodeToken = fn;
+  }
+
+  destroy(): void {
+    if (this.cleanupTimer) {
+      clearInterval(this.cleanupTimer);
+      this.cleanupTimer = null;
+    }
+  }
+
+  cleanupExpiredSessions(): void {
+    const now = this.nowFn();
+    for (const [token, session] of this.sessions.entries()) {
+      if (session.expiresAt <= now) {
+        this.sessions.delete(token);
+      }
+    }
+    for (const [ip, record] of this.loginFailures.entries()) {
+      const recent = record.failures.filter((ts) => now - ts < this.windowMs);
+      if (recent.length === 0 && record.blockedUntil <= now) {
+        this.loginFailures.delete(ip);
+      } else {
+        record.failures = recent;
+      }
+    }
+  }
+
+  createSession(
+    username = 'owner',
+    role: DashboardRole = 'owner',
+  ): string {
+    const token = crypto.randomBytes(32).toString('base64url');
+    const now = this.nowFn();
+    this.sessions.set(token, {
+      username,
+      role,
+      createdAt: now,
+      expiresAt: now + this.sessionTtlMs,
+    });
+    return token;
+  }
+
+  revokeSessionsForUser(username: string): number {
+    const target = username.trim().toLowerCase();
+    if (!target) return 0;
+    let revoked = 0;
+    for (const [token, session] of this.sessions.entries()) {
+      if (session.username.trim().toLowerCase() === target) {
+        this.sessions.delete(token);
+        revoked += 1;
+      }
+    }
+    return revoked;
+  }
+
+  verifyPassword(candidate: unknown): boolean {
+    const provided = String(candidate ?? '');
+    if (!provided.length || !this.password.length) return false;
+    return crypto.timingSafeEqual(sha256(provided), sha256(this.password));
+  }
+
+  attemptLogin(
+    password: unknown,
+    ip = 'unknown',
+    username?: unknown,
+  ): LoginAttemptResult {
+    const now = this.nowFn();
+    const key = String(ip || 'unknown');
+    const record = this.loginFailures.get(key) || {
+      failures: [],
+      blockedUntil: 0,
+    };
+
+    record.failures = record.failures.filter((ts) => now - ts < this.windowMs);
+
+    if (record.blockedUntil > now) {
+      const retryAfterSeconds = Math.max(
+        1,
+        Math.ceil((record.blockedUntil - now) / 1000),
+      );
+      return {
+        ok: false,
+        status: 429,
+        retryAfterSeconds,
+        error: `ลองเข้าสู่ระบบผิดเกินกำหนด กรุณารอ ${retryAfterSeconds} วินาที`,
+      };
+    }
+
+    if (record.failures.length >= this.maxAttempts) {
+      record.blockedUntil = now + this.windowMs;
+      this.loginFailures.set(key, record);
+      const retryAfterSeconds = Math.max(1, Math.ceil(this.windowMs / 1000));
+      return {
+        ok: false,
+        status: 429,
+        retryAfterSeconds,
+        error: `ลองเข้าสู่ระบบผิดเกินกำหนด กรุณารอ ${retryAfterSeconds} วินาที`,
+      };
+    }
+
+    const rawUsername = typeof username === 'string' ? username.trim() : '';
+    const isOwnerAttempt =
+      !rawUsername || rawUsername.toLowerCase() === 'owner';
+
+    if (isOwnerAttempt) {
+      if (!this.verifyPassword(password)) {
+        record.failures.push(now);
+        if (record.failures.length > this.maxAttempts) {
+          record.blockedUntil = now + this.windowMs;
+        }
+        this.loginFailures.set(key, record);
+        return {
+          ok: false,
+          status: 401,
+          error: rawUsername
+            ? 'ชื่อผู้ใช้หรือรหัสผ่านไม่ถูกต้อง'
+            : 'รหัสผ่านไม่ถูกต้อง',
+        };
+      }
+
+      this.loginFailures.delete(key);
+      const user: AuthUser = { username: 'owner', role: 'owner' };
+      const token = this.createSession(user.username, user.role);
+      return {
+        ok: true,
+        token,
+        user,
+        permissions: getPermissionsForRole('owner'),
+      };
+    }
+
+    const staff = this.lookupUser?.(rawUsername) ?? null;
+    const passwordStr = typeof password === 'string' ? password : String(password ?? '');
+    if (
+      !staff ||
+      !staff.enabled ||
+      !verifyPasswordHash(passwordStr, staff.passwordHash)
+    ) {
+      record.failures.push(now);
+      if (record.failures.length > this.maxAttempts) {
+        record.blockedUntil = now + this.windowMs;
+      }
+      this.loginFailures.set(key, record);
+      return {
+        ok: false,
+        status: 401,
+        error: 'ชื่อผู้ใช้หรือรหัสผ่านไม่ถูกต้อง',
+      };
+    }
+
+    this.loginFailures.delete(key);
+    try {
+      this.onStaffLogin?.(staff.id);
+    } catch {
+      // Non-fatal last login timestamp update failure
+    }
+    const user: AuthUser = { username: staff.username, role: staff.role };
+    const token = this.createSession(user.username, user.role);
+    return {
+      ok: true,
+      token,
+      user,
+      permissions: getPermissionsForRole(staff.role),
+    };
+  }
+
+  login(
+    password: unknown,
+    ip = 'unknown',
+    username?: unknown,
+  ): string | null {
+    const res = this.attemptLogin(password, ip, username);
+    return res.ok ? res.token : null;
+  }
+
+  logout(token?: string | null): boolean {
+    if (!token) return false;
+    return this.sessions.delete(token);
+  }
+
+  extractTokenFromRequest(req: Request): string | null {
+    const authHeader = req.headers.get('authorization');
+    if (authHeader && /^Bearer\s+/i.test(authHeader)) {
+      return authHeader.replace(/^Bearer\s+/i, '').trim();
+    }
+    const cookies = parseCookies(req.headers.get('cookie'));
+    return cookies.dashboard_session || null;
+  }
+
+  validateRequest(req: Request): { token: string; session: SessionInfo } | null {
+    const nodeToken = req.headers.get('x-node-token')?.trim() || '';
+    if (nodeToken) {
+      if (nodeToken.length >= 16 && this.validateNodeToken?.(nodeToken)) {
+        const now = this.nowFn();
+        return {
+          token: 'remote-node',
+          session: {
+            username: 'remote-owner',
+            role: 'owner',
+            createdAt: now,
+            expiresAt: now + 60_000,
+          },
+        };
+      }
+      return null;
+    }
+
+    const token = this.extractTokenFromRequest(req);
+    if (!token) return null;
+    const session = this.sessions.get(token);
+    if (!session || session.expiresAt <= this.nowFn()) {
+      if (session) this.sessions.delete(token);
+      return null;
+    }
+    return { token, session };
+  }
+
+  honoMiddleware(): MiddlewareHandler {
+    return async (c, next) => {
+      const path = new URL(c.req.url).pathname;
+      if (path === '/api/auth/login') {
+        return next();
+      }
+
+      const valid = this.validateRequest(c.req.raw);
+      if (!valid) {
+        return c.json(
+          { success: false, error: 'กรุณาเข้าสู่ระบบ' },
+          401,
+        );
+      }
+
+      c.set('user', valid.session);
+      c.set('sessionToken', valid.token);
+      return next();
+    };
+  }
+}
+
+export function requireRole(...allowed: DashboardRole[]): MiddlewareHandler {
+  return async (c, next) => {
+    const user = c.get('user') as SessionInfo | undefined;
+    if (!user) {
+      return c.json({ success: false, error: 'กรุณาเข้าสู่ระบบ' }, 401);
+    }
+    if (!allowed.includes(user.role)) {
+      return c.json(
+        {
+          success: false,
+          error: getForbiddenMessage(user.role),
+          requiredRoles: allowed,
+        },
+        403,
+      );
+    }
+    return next();
+  };
+}
+
+const READ_ONLY_POST_PATHS = new Set<string>([
+  '/api/status',
+  '/api/logs',
+  '/api/servers/connection-info',
+  '/api/servers/quick-settings/get',
+  '/api/files/list',
+  '/api/files/read',
+  '/api/backups/list',
+  '/api/inventory/history',
+]);
+
+const READ_ONLY_POST_PATTERNS: RegExp[] = [
+  /^\/api\/servers\/[^/]+\/content\/export-client-pack$/,
+];
+
+const MODERATOR_POST_PATHS = new Set<string>([
+  '/api/control',
+  '/api/command',
+  '/api/backup',
+  '/api/players/action',
+  '/api/inventory/confiscate',
+  '/api/inventory/slot-action',
+  '/api/inventory/bulk-action',
+  '/api/inventory/undo',
+]);
+
+const MODERATOR_SERVER_POST_PATTERNS: RegExp[] = [
+  /^\/api\/servers\/[^/]+\/chat$/,
+  /^\/api\/servers\/[^/]+\/players\/action$/,
+  /^\/api\/servers\/[^/]+\/inventory\/snapshots$/,
+  /^\/api\/servers\/[^/]+\/inventory\/snapshots\/[^/]+\/restore$/,
+  /^\/api\/servers\/[^/]+\/world\/(time|weather|gamerule|border|broadcast)$/,
+];
+
+const MODERATOR_SERVER_DELETE_PATTERNS: RegExp[] = [
+  /^\/api\/servers\/[^/]+\/inventory\/snapshots\/[^/]+$/,
+];
+
+export function isRouteAllowedForRole(
+  role: DashboardRole,
+  method: string,
+  pathname: string,
+): boolean {
+  if (pathname === '/api/nodes' || pathname.startsWith('/api/nodes/')) {
+    return role === 'owner';
+  }
+
+  if (pathname === '/api/update/apply') {
+    return role === 'owner';
+  }
+
+  if (pathname === '/api/update' || pathname.startsWith('/api/update/')) {
+    return role === 'owner' || role === 'admin';
+  }
+
+  if (role === 'owner' || role === 'admin') {
+    return true;
+  }
+
+  const upper = method.toUpperCase();
+  if (
+    pathname === '/api/auth/login' ||
+    pathname === '/api/auth/logout' ||
+    pathname === '/api/auth/session'
+  ) {
+    return true;
+  }
+
+  if (pathname === '/api/users' || pathname.startsWith('/api/users/')) {
+    return false;
+  }
+
+  if (upper === 'GET' || upper === 'HEAD') {
+    return true;
+  }
+
+  if (
+    upper === 'POST' &&
+    (READ_ONLY_POST_PATHS.has(pathname) ||
+      READ_ONLY_POST_PATTERNS.some((re) => re.test(pathname)))
+  ) {
+    return true;
+  }
+
+  if (role === 'viewer') {
+    return false;
+  }
+
+  // moderator
+  if (upper === 'POST') {
+    if (MODERATOR_POST_PATHS.has(pathname)) return true;
+    return MODERATOR_SERVER_POST_PATTERNS.some((re) => re.test(pathname));
+  }
+
+  if (upper === 'DELETE') {
+    return MODERATOR_SERVER_DELETE_PATTERNS.some((re) => re.test(pathname));
+  }
+
+  return false;
+}
+
+export function rbacMiddleware(): MiddlewareHandler {
+  return async (c, next) => {
+    const pathname = new URL(c.req.url).pathname;
+    if (pathname === '/api/auth/login') {
+      return next();
+    }
+
+    const user = c.get('user') as SessionInfo | undefined;
+    if (!user) {
+      return c.json({ success: false, error: 'กรุณาเข้าสู่ระบบ' }, 401);
+    }
+
+    if (!isRouteAllowedForRole(user.role, c.req.method, pathname)) {
+      return c.json(
+        {
+          success: false,
+          error: getForbiddenMessage(user.role),
+        },
+        403,
+      );
+    }
+
+    return next();
+  };
+}
