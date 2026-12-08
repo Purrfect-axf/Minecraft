@@ -25,6 +25,9 @@ jobs:
       - name: Run typecheck
         run: bun run typecheck
 
+      - name: Build client (required by integration tests)
+        run: bun run build
+
       - name: Run tests
         run: bun test
 
