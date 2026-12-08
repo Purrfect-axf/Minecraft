@@ -17,7 +17,7 @@ import { MotdAndIconCard } from './MotdAndIconCard.tsx';
 import { TactileButton } from './UiPrimitives.tsx';
 import { DiagnosticsAndTuningView } from './settings/DiagnosticsAndTuningView.tsx';
 import { FullPropertiesView } from './settings/FullPropertiesView.tsx';
-import { NetworkPlayitView } from './settings/NetworkPlayitView.tsx';
+import { NetworkShareView } from './settings/NetworkShareView.tsx';
 import { RemoteNodesView } from './settings/RemoteNodesView.tsx';
 import { StaffUsersView } from './settings/StaffUsersView.tsx';
 
@@ -38,6 +38,7 @@ export function SettingsTab({
   activeNodeId = 'local',
   requestedSubTab = null,
   onRequestedSubTabHandled,
+  remoteNodes,
   onSelectNode,
   onNodesUpdated,
   onServerRenamed,
@@ -53,6 +54,7 @@ export function SettingsTab({
   activeNodeId?: string;
   requestedSubTab?: SettingsSubTab | null;
   onRequestedSubTabHandled?: () => void;
+  remoteNodes?: RemoteNodeSummary[];
   onSelectNode?: (nodeId: string) => void;
   onNodesUpdated?: (nodes: RemoteNodeSummary[]) => void;
   onServerRenamed: (oldName: string, newName: string) => void;
@@ -308,7 +310,7 @@ export function SettingsTab({
                 : []),
               {
                 id: 'network' as const,
-                desktopLabel: 'เครือข่าย & Playit.gg',
+                desktopLabel: 'เครือข่าย (Radmin / LAN)',
                 mobileLabel: 'เครือข่าย',
               },
               ...(canManageNodes
@@ -349,6 +351,7 @@ export function SettingsTab({
       {subTab === 'nodes' && canManageNodes ? (
         <RemoteNodesView
           activeNodeId={activeNodeId}
+          externalNodes={remoteNodes}
           onSelectNode={onSelectNode || (() => {})}
           onNodesUpdated={onNodesUpdated}
           onConfirm={onConfirm}
@@ -365,10 +368,9 @@ export function SettingsTab({
           ยังไม่มีเซิร์ฟเวอร์ในเครื่องนี้ — สามารถสร้างเซิร์ฟเวอร์ใหม่หรือสลับเครื่องลูกได้
         </section>
       ) : subTab === 'network' ? (
-        <NetworkPlayitView
+        <NetworkShareView
           serverName={serverName}
           canManageServers={canManageServers}
-          onConfirm={onConfirm}
           onToast={onToast}
         />
       ) : subTab === 'properties' ? (

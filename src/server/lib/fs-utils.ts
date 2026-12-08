@@ -190,6 +190,28 @@ function isPrivateLanIp(ip: string): boolean {
   );
 }
 
+export function getRadminIp(
+  interfaces: NodeJS.Dict<os.NetworkInterfaceInfo[]> = os.networkInterfaces(),
+): string | null {
+  let fallbackBy26: string | null = null;
+  for (const [adapterName, entries] of Object.entries(interfaces)) {
+    if (!entries) continue;
+    const isRadminAdapter = /radmin/i.test(adapterName);
+    for (const entry of entries) {
+      if (entry.family !== 'IPv4' || entry.internal || !entry.address) {
+        continue;
+      }
+      if (isRadminAdapter) {
+        return entry.address;
+      }
+      if (!fallbackBy26 && entry.address.startsWith('26.')) {
+        fallbackBy26 = entry.address;
+      }
+    }
+  }
+  return fallbackBy26;
+}
+
 export function getPreferredLanIp(): string {
   const ips = detectLanIpv4Addresses();
   return ips.find(isPrivateLanIp) || ips[0] || '127.0.0.1';

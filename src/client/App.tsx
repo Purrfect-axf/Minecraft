@@ -15,6 +15,7 @@ import type {
   NotificationItem,
   RemoteNodeSummary,
   ServerSummary,
+  SetupStatus,
   TelemetrySample,
   WsServerMessage,
 } from '../shared/types.ts';
@@ -27,6 +28,7 @@ import {
 } from './components/ConfirmDialog.tsx';
 import { CreateServerWizard } from './components/CreateServerWizard.tsx';
 import type { SettingsSubTab } from './components/SettingsTab.tsx';
+import { SetupWizard } from './components/SetupWizard.tsx';
 import { TelemetryCharts } from './components/TelemetryCharts.tsx';
 import { ToastHost, type ToastItem, type ToastKind } from './components/ToastHost.tsx';
 import { VirtualConsole } from './components/VirtualConsole.tsx';
@@ -95,6 +97,7 @@ const DEFAULT_PERMISSIONS: DashboardPermissions = {
 
 export default function App() {
   const [authReady, setAuthReady] = useState(false);
+  const [setupStatus, setSetupStatus] = useState<SetupStatus | null>(null);
   const [authenticated, setAuthenticated] = useState(false);
   const [authReason, setAuthReason] = useState('');
   const [currentUser, setCurrentUser] = useState<AuthUser | null>(null);
@@ -205,24 +208,49 @@ export default function App() {
     });
   }, []);
 
-  // Initial session check
+  // Initial setup + session check
   useEffect(() => {
-    apiGet<{ user?: AuthUser; permissions?: DashboardPermissions }>(
-      '/api/auth/session',
-      { skipAuthPrompt: true },
-    )
-      .then((res) => {
+    let cancelled = false;
+    (async () => {
+      try {
+        const setupRes = await apiGet<{ success?: boolean } & SetupStatus>(
+          '/api/setup/status',
+          { skipAuthPrompt: true },
+        );
+        if (cancelled) return;
+        if (setupRes.setupRequired) {
+          setSetupStatus(setupRes);
+          setAuthenticated(false);
+          setCurrentUser(null);
+          setAuthReady(true);
+          return;
+        }
+        setSetupStatus(null);
+      } catch {
+        // Fallback to normal session check if setup status check fails
+      }
+
+      try {
+        const res = await apiGet<{
+          user?: AuthUser;
+          permissions?: DashboardPermissions;
+        }>('/api/auth/session', { skipAuthPrompt: true });
+        if (cancelled) return;
         if (res.user) setCurrentUser(res.user);
         if (res.permissions) setPermissions(res.permissions);
         setAuthenticated(true);
         setAuthReady(true);
-        return loadSnapshot();
-      })
-      .catch(() => {
+        await loadSnapshot();
+      } catch {
+        if (cancelled) return;
         setAuthenticated(false);
         setCurrentUser(null);
         setAuthReady(true);
-      });
+      }
+    })();
+    return () => {
+      cancelled = true;
+    };
   }, [loadSnapshot]);
 
   useEffect(() => {
@@ -322,10 +350,28 @@ export default function App() {
         });
         break;
       }
+      case 'nodes:updated': {
+        setRemoteNodes((prev) => {
+          const idx = prev.findIndex((n) => n.id === msg.node.id);
+          if (idx >= 0) {
+            const copy = [...prev];
+            copy[idx] = { ...copy[idx], ...msg.node };
+            return copy;
+          }
+          return [...prev, msg.node];
+        });
+        pushToast(
+          'info',
+          msg.action === 'registered'
+            ? `เครื่องเพื่อน "${msg.node.name}" เชื่อมต่อเข้ามาแล้ว`
+            : `อัปเดตการเชื่อมต่อเครื่องเพื่อน "${msg.node.name}" แล้ว`,
+        );
+        break;
+      }
       default:
         break;
     }
-  }, []);
+  }, [pushToast]);
 
   const { wsState, reconnectNow } = useDashboardWs({
     enabled: authenticated,
@@ -451,6 +497,22 @@ export default function App() {
     );
   }
 
+  if (setupStatus?.setupRequired) {
+    return (
+      <div className="min-h-screen bg-[var(--bg-canvas)]">
+        <SetupWizard
+          status={setupStatus}
+          onCompleted={(payload) => {
+            setSetupStatus(null);
+            handleAuthSuccess(payload);
+          }}
+          onToast={pushToast}
+        />
+        <ToastHost toasts={toasts} onDismiss={dismissToast} />
+      </div>
+    );
+  }
+
   if (!authenticated) {
     return (
       <div className="min-h-screen bg-[var(--bg-canvas)]">
@@ -499,6 +561,7 @@ export default function App() {
                 activeNodeId={activeNodeId}
                 requestedSubTab={requestedSettingsSubTab}
                 onRequestedSubTabHandled={() => setRequestedSettingsSubTab(null)}
+                remoteNodes={remoteNodes}
                 onSelectNode={handleSelectNode}
                 onNodesUpdated={setRemoteNodes}
                 onServerRenamed={() => {}}
@@ -642,6 +705,7 @@ export default function App() {
                 activeNodeId={activeNodeId}
                 requestedSubTab={requestedSettingsSubTab}
                 onRequestedSubTabHandled={() => setRequestedSettingsSubTab(null)}
+                remoteNodes={remoteNodes}
                 onSelectNode={handleSelectNode}
                 onNodesUpdated={setRemoteNodes}
                 onServerRenamed={(_oldName, newName) => {

@@ -1,8 +1,11 @@
 import React, { useEffect, useState } from 'react';
+import { parsePairingCode } from '../../../shared/pairing.ts';
 import type {
+  AutoRegisterStatus,
   DashboardUpdateApplyResult,
   DashboardUpdateStatus,
   LocalNodeTokenStatus,
+  OwnerInviteInfo,
   RemoteNodeSummary,
 } from '../../../shared/types.ts';
 import {
@@ -25,30 +28,50 @@ function formatThaiDateTime(iso: string | null): string {
   return d.toLocaleString('th-TH');
 }
 
+function formatMegabytes(bytes: number | null | undefined): string | null {
+  if (!bytes || !Number.isFinite(bytes) || bytes <= 0) return null;
+  return `${(bytes / (1024 * 1024)).toFixed(1)} MB`;
+}
+
 export function RemoteNodesView({
   activeNodeId,
+  externalNodes,
   onSelectNode,
   onNodesUpdated,
   onConfirm,
   onToast,
 }: {
   activeNodeId: string;
+  externalNodes?: RemoteNodeSummary[];
   onSelectNode: (nodeId: string) => void;
   onNodesUpdated?: (nodes: RemoteNodeSummary[]) => void;
   onConfirm: (req: ConfirmDialogRequest) => Promise<ConfirmDialogResult>;
   onToast: (kind: 'success' | 'error' | 'warning' | 'info', msg: string) => void;
 }) {
+  const [inviteInfo, setInviteInfo] = useState<OwnerInviteInfo | null>(null);
+  const [inviteLoading, setInviteLoading] = useState(false);
+  const [inviteBusy, setInviteBusy] = useState(false);
+  const [showInviteCode, setShowInviteCode] = useState(false);
+
+  const [autoRegStatus, setAutoRegStatus] = useState<AutoRegisterStatus | null>(null);
+
   const [tokenStatus, setTokenStatus] = useState<LocalNodeTokenStatus | null>(null);
   const [tokenLoading, setTokenLoading] = useState(false);
   const [tokenBusy, setTokenBusy] = useState(false);
   const [revealedToken, setRevealedToken] = useState<string | null>(null);
+  const [revealedPairingCode, setRevealedPairingCode] = useState<string | null>(null);
   const [showRevealedToken, setShowRevealedToken] = useState(true);
 
-  const [nodes, setNodes] = useState<RemoteNodeSummary[]>([]);
+  const [nodes, setNodes] = useState<RemoteNodeSummary[]>(externalNodes || []);
   const [nodesLoading, setNodesLoading] = useState(false);
   const [probingId, setProbingId] = useState<string | null>(null);
   const [busyNodeId, setBusyNodeId] = useState<string | null>(null);
 
+  const [pairingInput, setPairingInput] = useState('');
+  const [pairingNotice, setPairingNotice] = useState<{
+    kind: 'ok' | 'err';
+    text: string;
+  } | null>(null);
   const [addName, setAddName] = useState('');
   const [addUrl, setAddUrl] = useState('');
   const [addToken, setAddToken] = useState('');
@@ -70,6 +93,29 @@ export function RemoteNodesView({
     null,
   );
   const [updateActionError, setUpdateActionError] = useState('');
+
+  const loadInviteInfo = async () => {
+    setInviteLoading(true);
+    try {
+      const res = await apiGet<{ invite: OwnerInviteInfo }>('/api/nodes/invite');
+      setInviteInfo(res.invite);
+    } catch {
+      // Ignore if unavailable
+    } finally {
+      setInviteLoading(false);
+    }
+  };
+
+  const loadAutoRegStatus = async () => {
+    try {
+      const res = await apiGet<{ status: AutoRegisterStatus }>(
+        '/api/nodes/auto-register/status',
+      );
+      setAutoRegStatus(res.status);
+    } catch {
+      // Ignore
+    }
+  };
 
   const loadTokenStatus = async () => {
     setTokenLoading(true);
@@ -102,9 +148,22 @@ export function RemoteNodesView({
   };
 
   useEffect(() => {
+    void loadInviteInfo();
+    void loadAutoRegStatus();
     void loadTokenStatus();
     void loadNodes(true);
   }, []);
+
+  useEffect(() => {
+    if (!externalNodes) return;
+    setNodes((prev) => {
+      if (externalNodes.length === 0 && prev.length === 0) return prev;
+      return externalNodes.map((ext) => {
+        const cur = prev.find((p) => p.id === ext.id);
+        return cur ? { ...cur, ...ext } : ext;
+      });
+    });
+  }, [externalNodes]);
 
   const loadUpdateStatus = async (fetchRemote = false) => {
     if (fetchRemote) {
@@ -124,7 +183,9 @@ export function RemoteNodesView({
         } else if (res.status.updateAvailable) {
           onToast(
             'info',
-            `พบอัปเดตใหม่ ${res.status.behindCount} commit (${res.status.remoteCommit || ''})`,
+            res.status.mode === 'release'
+              ? `พบเวอร์ชันใหม่ ${res.status.latestVersion || ''} บน GitHub Releases`
+              : `พบอัปเดตใหม่ ${res.status.behindCount} commit (${res.status.remoteCommit || ''})`,
           );
         } else {
           onToast('success', 'แดชบอร์ดเครื่องนี้เป็นเวอร์ชันล่าสุดแล้ว');
@@ -156,11 +217,16 @@ export function RemoteNodesView({
         ? 'เครื่องนี้ (Local)'
         : nodes.find((n) => n.id === activeNodeId)?.name || activeNodeId;
     const hasRunning = updateStatus.activeServers.length > 0;
+    const isReleaseMode = updateStatus.mode === 'release';
     const confirmRes = await onConfirm({
       title: `อัปเดตและรีสตาร์ตแดชบอร์ดบน "${activeTargetNode}"?`,
-      description: hasRunning
-        ? `คำเตือน: พบเซิร์ฟเวอร์กำลังรันอยู่ (${updateStatus.activeServers.join(', ')}) — ตัวเซิร์ฟเวอร์ Minecraft จะไม่ถูกปิด แต่หน้าเว็บ Dashboard จะรีสตาร์ตและตัดการเชื่อมต่อชั่วคราว ~5-10 วินาที ยืนยันอัปเดตขณะรันหรือไม่?`
-        : `ระบบจะดึงโค้ดใหม่ ${updateStatus.behindCount} commit (${updateStatus.remoteCommit || ''}), Build หน้าเว็บใหม่ และรีสตาร์ต Dashboard อัตโนมัติ (ใช้เวลาประมาณ 5-15 วินาที)`,
+      description: isReleaseMode
+        ? hasRunning
+          ? `คำเตือน: พบเซิร์ฟเวอร์กำลังรันอยู่ (${updateStatus.activeServers.join(', ')}) — ตัวเซิร์ฟเวอร์ Minecraft จะไม่ถูกปิด แต่ตัวโปรแกรม Dashboard จะดาวน์โหลด ${updateStatus.latestVersion || 'เวอร์ชันใหม่'}, ตรวจ SHA-256 และรีสตาร์ตตัวเองชั่วคราว ~5-10 วินาที ยืนยันอัปเดตขณะรันหรือไม่?`
+          : `ระบบจะดาวน์โหลดไฟล์ .exe เวอร์ชัน ${updateStatus.latestVersion || 'ใหม่'}, ตรวจความถูกต้องด้วย SHA-256 แล้วสลับไฟล์และรีสตาร์ตโปรแกรมให้อัตโนมัติ`
+        : hasRunning
+          ? `คำเตือน: พบเซิร์ฟเวอร์กำลังรันอยู่ (${updateStatus.activeServers.join(', ')}) — ตัวเซิร์ฟเวอร์ Minecraft จะไม่ถูกปิด แต่หน้าเว็บ Dashboard จะรีสตาร์ตและตัดการเชื่อมต่อชั่วคราว ~5-10 วินาที ยืนยันอัปเดตขณะรันหรือไม่?`
+          : `ระบบจะดึงโค้ดใหม่ ${updateStatus.behindCount} commit (${updateStatus.remoteCommit || ''}), Build หน้าเว็บใหม่ และรีสตาร์ต Dashboard อัตโนมัติ (ใช้เวลาประมาณ 5-15 วินาที)`,
       confirmLabel: hasRunning ? 'ยืนยันอัปเดตขณะรัน' : 'อัปเดตและรีสตาร์ต',
       variant: 'warning',
     });
@@ -210,9 +276,11 @@ export function RemoteNodesView({
     try {
       const res = await apiPost<{
         token: string;
+        pairingCode?: string;
         status: LocalNodeTokenStatus;
       }>('/api/nodes/local-token/rotate', {});
       setRevealedToken(res.token);
+      setRevealedPairingCode(res.pairingCode || null);
       setShowRevealedToken(true);
       setTokenStatus(res.status);
       onToast('success', 'สร้าง Local Node Token ใหม่แล้ว กรุณาคัดลอกเก็บไว้ทันที');
@@ -239,6 +307,7 @@ export function RemoteNodesView({
         '/api/nodes/local-token',
       );
       setRevealedToken(null);
+      setRevealedPairingCode(null);
       setTokenStatus(result.status);
       onToast(
         'info',
@@ -253,12 +322,99 @@ export function RemoteNodesView({
     }
   };
 
-  const handleCopyToken = async (text: string) => {
+  const handleCopyText = async (text: string, label: string) => {
     try {
       await navigator.clipboard.writeText(text);
-      onToast('success', 'คัดลอก Node Token ลง Clipboard แล้ว');
+      onToast('success', `คัดลอก${label}ลง Clipboard แล้ว`);
     } catch {
       onToast('error', 'ไม่สามารถคัดลอกลง Clipboard ได้');
+    }
+  };
+
+  const handleDownloadInviteFile = () => {
+    if (!inviteInfo) return;
+    const blob = new Blob([JSON.stringify(inviteInfo.inviteFile, null, 2)], {
+      type: 'application/json',
+    });
+    const url = URL.createObjectURL(blob);
+    const link = document.createElement('a');
+    link.href = url;
+    link.download = 'owner-invite.json';
+    document.body.appendChild(link);
+    link.click();
+    link.remove();
+    URL.revokeObjectURL(url);
+    onToast('success', 'ดาวน์โหลดไฟล์ owner-invite.json แล้ว ส่งไฟล์นี้ให้เพื่อนวางข้างโปรแกรมได้เลย');
+  };
+
+  const handleToggleInvite = async () => {
+    if (!inviteInfo) return;
+    setInviteBusy(true);
+    try {
+      const res = await apiPut<{ invite: OwnerInviteInfo }>(
+        '/api/nodes/invite/toggle',
+        { enabled: !inviteInfo.enabled },
+      );
+      setInviteInfo(res.invite);
+      onToast(
+        'info',
+        res.invite.enabled
+          ? 'เปิดรับการเชื่อมต่อเครื่องใหม่อัตโนมัติแล้ว'
+          : 'ปิดรับการเชื่อมต่อเครื่องใหม่อัตโนมัติชั่วคราวแล้ว',
+      );
+    } catch (err) {
+      onToast('error', (err as Error).message);
+    } finally {
+      setInviteBusy(false);
+    }
+  };
+
+  const handleRotateInvite = async () => {
+    const confirmRes = await onConfirm({
+      title: 'รีเซ็ตรหัสเชิญ (owner-invite.json) ใหม่?',
+      description:
+        'ไฟล์ owner-invite.json หรือโค้ดเชิญเก่าที่ส่งให้เพื่อนไปแล้วจะใช้ลงทะเบียนใหม่ไม่ได้อีก (เครื่องที่เชื่อมสำเร็จแล้วจะยังใช้งานต่อได้ตามปกติ)',
+      confirmLabel: 'รีเซ็ตรหัสเชิญ',
+      variant: 'warning',
+    });
+    if (!confirmRes.confirmed) return;
+
+    setInviteBusy(true);
+    try {
+      const res = await apiPost<{ invite: OwnerInviteInfo }>(
+        '/api/nodes/invite/rotate',
+        {},
+      );
+      setInviteInfo(res.invite);
+      onToast('success', 'สร้างรหัสเชิญใหม่แล้ว กรุณาดาวน์โหลดไฟล์ owner-invite.json ใหม่อีกครั้ง');
+    } catch (err) {
+      onToast('error', (err as Error).message);
+    } finally {
+      setInviteBusy(false);
+    }
+  };
+
+  const handlePairingInputChange = (raw: string) => {
+    setPairingInput(raw);
+    const clean = raw.trim();
+    if (!clean) {
+      setPairingNotice(null);
+      return;
+    }
+    try {
+      const parsed = parsePairingCode(clean);
+      setAddName(parsed.name);
+      setAddUrl(parsed.baseUrl);
+      setAddToken(parsed.token);
+      setPairingNotice({
+        kind: 'ok',
+        text: `ถอดรหัสสำเร็จ: "${parsed.name}" (${parsed.baseUrl}) — กด "เพิ่มเครื่องลูก" ด้านล่างได้เลย`,
+      });
+    } catch (err) {
+      setPairingNotice({
+        kind: 'err',
+        text: (err as Error).message,
+      });
     }
   };
 
@@ -275,6 +431,8 @@ export function RemoteNodesView({
       setAddName('');
       setAddUrl('');
       setAddToken('');
+      setPairingInput('');
+      setPairingNotice(null);
       setShowAddToken(false);
       onToast('success', `เพิ่มเครื่องลูก "${res.node.name}" แล้ว กำลังทดสอบเชื่อมต่อ...`);
       await loadNodes(true);
@@ -414,6 +572,113 @@ export function RemoteNodesView({
         </div>
       ) : null}
 
+      {/* Box 0: Zero-Config Friend Invite */}
+      <section className="panel space-y-4 border-sky-500/35">
+        <div className="flex flex-wrap items-start justify-between gap-3">
+          <div className="space-y-1">
+            <h2 className="text-base font-semibold m-0 flex items-center gap-2">
+              <Icons.Sparkles size={17} className="text-sky-400" />
+              <span>0. ชวนเพื่อนเชื่อมต่ออัตโนมัติ (Zero-Config)</span>
+            </h2>
+            <p className="text-xs text-slate-400 m-0">
+              ดาวน์โหลดไฟล์ <code className="font-mono text-slate-200">owner-invite.json</code> ส่งให้เพื่อนวางคู่กับโปรแกรม — พอเพื่อนเปิดใช้งานครั้งแรก เครื่องเพื่อนจะโผล่ในรายชื่อด้านล่างทันที
+            </p>
+          </div>
+
+          <div className="flex items-center gap-2">
+            {inviteLoading && !inviteInfo ? (
+              <span className="text-xs text-slate-400">กำลังโหลด...</span>
+            ) : inviteInfo?.enabled ? (
+              <span className="px-2.5 py-1 rounded-full text-xs font-medium border bg-emerald-500/15 text-emerald-300 border-emerald-500/35">
+                เปิดรับเครื่องใหม่อัตโนมัติ
+              </span>
+            ) : (
+              <span className="px-2.5 py-1 rounded-full text-xs font-medium border bg-slate-800 text-slate-400 border-slate-700">
+                ปิดรับชั่วคราว
+              </span>
+            )}
+          </div>
+        </div>
+
+        {inviteInfo ? (
+          <div className="space-y-3">
+            <div className="text-xs text-slate-400 flex flex-wrap items-center gap-x-4 gap-y-1">
+              <span>
+                ที่อยู่เครื่องหลักนี้:{' '}
+                <code className="font-mono text-slate-200">{inviteInfo.ownerUrl}</code>
+              </span>
+              <span>
+                อัปเดตล่าสุด:{' '}
+                <span className="text-slate-300">
+                  {formatThaiDateTime(inviteInfo.updatedAt)}
+                </span>
+              </span>
+            </div>
+
+            <div className="flex flex-wrap items-center gap-2">
+              <TactileButton
+                type="button"
+                className="btn btn-sm btn-primary"
+                disabled={inviteBusy}
+                onClick={handleDownloadInviteFile}
+              >
+                <Icons.Download size={14} />
+                <span>ดาวน์โหลดไฟล์ owner-invite.json</span>
+              </TactileButton>
+
+              <TactileButton
+                type="button"
+                className="btn btn-sm btn-secondary"
+                disabled={inviteBusy}
+                onClick={() => void handleCopyText(inviteInfo.inviteCode, 'โค้ดเชิญ 1 บรรทัด')}
+              >
+                <Icons.Copy size={14} />
+                <span>คัดลอกโค้ดเชิญ 1 บรรทัด</span>
+              </TactileButton>
+
+              <TactileButton
+                type="button"
+                className="btn btn-sm btn-secondary"
+                disabled={inviteBusy}
+                onClick={() => setShowInviteCode((v) => !v)}
+              >
+                {showInviteCode ? <Icons.EyeOff size={14} /> : <Icons.Eye size={14} />}
+                <span>{showInviteCode ? 'ซ่อนโค้ด' : 'ดูโค้ด'}</span>
+              </TactileButton>
+
+              <TactileButton
+                type="button"
+                className="btn btn-sm btn-secondary"
+                disabled={inviteBusy}
+                onClick={() => void handleToggleInvite()}
+              >
+                <span>{inviteInfo.enabled ? 'พักการรับเชิญ' : 'เปิดรับเชิญ'}</span>
+              </TactileButton>
+
+              <TactileButton
+                type="button"
+                className="btn btn-sm btn-warning"
+                disabled={inviteBusy}
+                onClick={() => void handleRotateInvite()}
+              >
+                <Icons.RotateCw size={14} />
+                <span>รีเซ็ตรหัสเชิญ</span>
+              </TactileButton>
+            </div>
+
+            {showInviteCode ? (
+              <input
+                type="text"
+                readOnly
+                value={inviteInfo.inviteCode}
+                aria-label="Owner Invite Code"
+                className="field-input w-full font-mono text-xs"
+              />
+            ) : null}
+          </div>
+        ) : null}
+      </section>
+
       {/* Box 1: Local Node Token */}
       <section className="panel space-y-4">
         <div className="flex flex-wrap items-start justify-between gap-3">
@@ -446,13 +711,31 @@ export function RemoteNodesView({
         </div>
 
         <div className="flex flex-wrap items-center justify-between gap-3 pt-1">
-          <div className="text-xs text-slate-400 space-y-0.5">
+          <div className="text-xs text-slate-400 space-y-1">
             <div>
               อัปเดตล่าสุด:{' '}
               <span className="text-slate-300">
                 {formatThaiDateTime(tokenStatus?.updatedAt ?? null)}
               </span>
             </div>
+            {autoRegStatus && autoRegStatus.state !== 'idle' ? (
+              <div className="flex flex-wrap items-center gap-1.5">
+                {autoRegStatus.state === 'registered' ? (
+                  <span className="px-2 py-0.5 rounded-full text-[11px] bg-emerald-500/15 text-emerald-300 border border-emerald-500/35">
+                    เชื่อมอัตโนมัติกับเครื่องหลัก &quot;
+                    {autoRegStatus.ownerName || autoRegStatus.ownerUrl}
+                    &quot; แล้ว ({formatThaiDateTime(autoRegStatus.registeredAt)})
+                  </span>
+                ) : (
+                  <span className="px-2 py-0.5 rounded-full text-[11px] bg-amber-500/15 text-amber-200 border border-amber-500/35">
+                    กำลังรอเชื่อมเครื่องหลัก &quot;
+                    {autoRegStatus.ownerName || autoRegStatus.ownerUrl}
+                    &quot; (ลองแล้ว {autoRegStatus.attempts} ครั้ง)
+                    {autoRegStatus.lastError ? ` • ${autoRegStatus.lastError}` : ''}
+                  </span>
+                )}
+              </div>
+            ) : null}
             <div>
               คำแนะนำ: Token นี้มีสิทธิ์ระดับ Owner โปรดส่งให้เครื่องหลักผ่านช่องทางปลอดภัยเท่านั้น
             </div>
@@ -524,15 +807,30 @@ export function RemoteNodesView({
               <TactileButton
                 type="button"
                 className="btn btn-xs btn-primary"
-                onClick={() => void handleCopyToken(revealedToken)}
+                onClick={() => void handleCopyText(revealedToken, ' Node Token ')}
               >
                 <Icons.Copy size={14} />
-                <span>คัดลอก</span>
+                <span>คัดลอก Token</span>
               </TactileButton>
+              {revealedPairingCode ? (
+                <TactileButton
+                  type="button"
+                  className="btn btn-xs btn-primary"
+                  onClick={() =>
+                    void handleCopyText(revealedPairingCode, 'โค้ดเชื่อมต่อ 1 คลิก')
+                  }
+                >
+                  <Icons.Sparkles size={14} />
+                  <span>คัดลอกโค้ดเชื่อมต่อ 1 คลิก (MCNODE)</span>
+                </TactileButton>
+              ) : null}
               <TactileButton
                 type="button"
                 className="btn btn-xs btn-secondary"
-                onClick={() => setRevealedToken(null)}
+                onClick={() => {
+                  setRevealedToken(null);
+                  setRevealedPairingCode(null);
+                }}
               >
                 <span>ซ่อนกล่องนี้</span>
               </TactileButton>
@@ -788,6 +1086,28 @@ export function RemoteNodesView({
             <span>เพิ่มเครื่องลูกใหม่</span>
           </div>
 
+          <div className="rounded-lg border border-sky-500/30 bg-sky-950/15 p-2.5 space-y-1.5">
+            <label className="block text-[11px] font-medium text-sky-200">
+              วางโค้ดเชื่อมต่อจากเพื่อน (MCNODE:v1:...) เพื่อเติมข้อมูลอัตโนมัติ
+            </label>
+            <input
+              type="text"
+              value={pairingInput}
+              onChange={(e) => handlePairingInputChange(e.target.value)}
+              placeholder="วางโค้ด MCNODE:v1:... ที่เพื่อนส่งมา (หรือกรอกเองด้านล่าง)"
+              className="field-input w-full text-xs font-mono"
+            />
+            {pairingNotice ? (
+              <div
+                className={`text-[11px] ${
+                  pairingNotice.kind === 'ok' ? 'text-emerald-300' : 'text-rose-300'
+                }`}
+              >
+                {pairingNotice.text}
+              </div>
+            ) : null}
+          </div>
+
           <div className="grid grid-cols-1 md:grid-cols-3 gap-2.5">
             <div>
               <label className="block text-[11px] text-slate-400 mb-1">
@@ -899,78 +1219,129 @@ export function RemoteNodesView({
               className={updateChecking ? 'animate-spin' : ''}
             />
             <span>
-              {updateChecking ? 'กำลังเช็ก GitHub...' : 'เช็กอัปเดตจาก GitHub'}
+              {updateChecking
+                ? updateStatus?.mode === 'release'
+                  ? 'กำลังเช็ก GitHub Releases...'
+                  : 'กำลังเช็ก GitHub...'
+                : updateStatus?.mode === 'release'
+                  ? 'เช็กอัปเดตจาก GitHub Releases'
+                  : 'เช็กอัปเดตจาก GitHub'}
             </span>
           </TactileButton>
         </div>
 
         {updateLoading && !updateStatus ? (
           <div className="text-xs text-slate-400 py-2">
-            กำลังอ่านสถานะ Git / เวอร์ชัน...
+            กำลังอ่านสถานะเวอร์ชัน / การอัปเดต...
           </div>
         ) : updateStatus ? (
           <div className="space-y-3">
-            <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5 text-xs">
-              <div className="rounded-lg border border-slate-700/70 bg-slate-900/40 p-2.5 space-y-0.5">
-                <div className="text-slate-400">เวอร์ชัน &amp; Branch</div>
-                <div className="font-medium text-slate-100">
-                  v{updateStatus.appVersion}
-                  {updateStatus.branch ? ` • ${updateStatus.branch}` : ''}
+            {updateStatus.mode === 'release' ? (
+              <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5 text-xs">
+                <div className="rounded-lg border border-slate-700/70 bg-slate-900/40 p-2.5 space-y-0.5">
+                  <div className="text-slate-400">เวอร์ชันปัจจุบัน</div>
+                  <div className="font-medium text-slate-100">
+                    v{updateStatus.appVersion}
+                  </div>
+                  <div className="text-[11px] text-emerald-300">
+                    โหมด Standalone (.exe)
+                  </div>
+                </div>
+
+                <div className="rounded-lg border border-slate-700/70 bg-slate-900/40 p-2.5 space-y-0.5">
+                  <div className="text-slate-400">เวอร์ชันล่าสุดบน GitHub</div>
+                  <div className="font-mono text-slate-100 truncate">
+                    {updateStatus.latestVersion || 'ยังไม่ได้เช็ก'}
+                  </div>
+                  {updateStatus.remoteCommitDate ? (
+                    <div className="text-[11px] text-slate-400 truncate">
+                      เผยแพร่เมื่อ {formatThaiDateTime(updateStatus.remoteCommitDate)}
+                    </div>
+                  ) : null}
+                </div>
+
+                <div className="rounded-lg border border-slate-700/70 bg-slate-900/40 p-2.5 space-y-0.5">
+                  <div className="text-slate-400">คลัง GitHub Releases</div>
+                  {updateStatus.releaseRepo ? (
+                    <a
+                      href={`https://github.com/${updateStatus.releaseRepo}/releases`}
+                      target="_blank"
+                      rel="noreferrer"
+                      className="font-mono text-sky-300 hover:underline inline-flex items-center gap-1 truncate max-w-full"
+                    >
+                      <span className="truncate">{updateStatus.releaseRepo}</span>
+                      <Icons.ExternalLink size={11} />
+                    </a>
+                  ) : (
+                    <div className="font-mono text-slate-400">-</div>
+                  )}
                 </div>
               </div>
+            ) : (
+              <>
+                <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5 text-xs">
+                  <div className="rounded-lg border border-slate-700/70 bg-slate-900/40 p-2.5 space-y-0.5">
+                    <div className="text-slate-400">เวอร์ชัน &amp; Branch</div>
+                    <div className="font-medium text-slate-100">
+                      v{updateStatus.appVersion}
+                      {updateStatus.branch ? ` • ${updateStatus.branch}` : ''}
+                    </div>
+                  </div>
 
-              <div className="rounded-lg border border-slate-700/70 bg-slate-900/40 p-2.5 space-y-0.5">
-                <div className="text-slate-400">Commit ปัจจุบัน</div>
-                <div className="font-mono text-slate-100 truncate">
-                  {updateStatus.currentCommit || '-'}
-                  {updateStatus.currentCommitDate
-                    ? ` (${formatThaiDateTime(updateStatus.currentCommitDate)})`
-                    : ''}
+                  <div className="rounded-lg border border-slate-700/70 bg-slate-900/40 p-2.5 space-y-0.5">
+                    <div className="text-slate-400">Commit ปัจจุบัน</div>
+                    <div className="font-mono text-slate-100 truncate">
+                      {updateStatus.currentCommit || '-'}
+                      {updateStatus.currentCommitDate
+                        ? ` (${formatThaiDateTime(updateStatus.currentCommitDate)})`
+                        : ''}
+                    </div>
+                    {updateStatus.currentCommitMessage ? (
+                      <div className="text-[11px] text-slate-400 truncate">
+                        {updateStatus.currentCommitMessage}
+                      </div>
+                    ) : null}
+                  </div>
+
+                  <div className="rounded-lg border border-slate-700/70 bg-slate-900/40 p-2.5 space-y-0.5">
+                    <div className="text-slate-400">Remote Repository</div>
+                    <div className="font-mono text-slate-200 truncate">
+                      {updateStatus.remoteUrl || 'ยังไม่ตั้ง origin'}
+                    </div>
+                  </div>
                 </div>
-                {updateStatus.currentCommitMessage ? (
-                  <div className="text-[11px] text-slate-400 truncate">
-                    {updateStatus.currentCommitMessage}
+
+                {!updateStatus.isGitRepo ? (
+                  <div className="rounded-xl border border-amber-500/35 bg-amber-950/20 p-3 text-xs text-amber-200 space-y-1">
+                    <div className="font-medium flex items-center gap-1.5">
+                      <Icons.Info size={14} className="text-amber-300 shrink-0" />
+                      <span>ยังไม่พบประวัติ Git (.git) ในโฟลเดอร์นี้</span>
+                    </div>
+                    <div className="text-amber-100/90">
+                      หากต้องการใช้ Auto-Update จาก GitHub ให้ติดตั้งโปรเจกต์ด้วยคำสั่ง{' '}
+                      <code className="px-1.5 py-0.5 rounded bg-black/30 font-mono">
+                        git clone &lt;GitHub Repo URL&gt;
+                      </code>{' '}
+                      (ดูขั้นตอนเพิ่มเติมในไฟล์ <span className="font-mono">FRIEND-SETUP.md</span>)
+                    </div>
                   </div>
                 ) : null}
-              </div>
 
-              <div className="rounded-lg border border-slate-700/70 bg-slate-900/40 p-2.5 space-y-0.5">
-                <div className="text-slate-400">Remote Repository</div>
-                <div className="font-mono text-slate-200 truncate">
-                  {updateStatus.remoteUrl || 'ยังไม่ตั้ง origin'}
-                </div>
-              </div>
-            </div>
-
-            {!updateStatus.isGitRepo ? (
-              <div className="rounded-xl border border-amber-500/35 bg-amber-950/20 p-3 text-xs text-amber-200 space-y-1">
-                <div className="font-medium flex items-center gap-1.5">
-                  <Icons.Info size={14} className="text-amber-300 shrink-0" />
-                  <span>ยังไม่พบประวัติ Git (.git) ในโฟลเดอร์นี้</span>
-                </div>
-                <div className="text-amber-100/90">
-                  หากต้องการใช้ Auto-Update จาก GitHub ให้ติดตั้งโปรเจกต์ด้วยคำสั่ง{' '}
-                  <code className="px-1.5 py-0.5 rounded bg-black/30 font-mono">
-                    git clone &lt;GitHub Repo URL&gt;
-                  </code>{' '}
-                  (ดูขั้นตอนเพิ่มเติมในไฟล์ <span className="font-mono">FRIEND-SETUP.md</span>)
-                </div>
-              </div>
-            ) : null}
-
-            {updateStatus.dirty ? (
-              <div className="rounded-xl border border-rose-500/35 bg-rose-950/20 p-3 text-xs text-rose-200 space-y-1">
-                <div className="font-medium">
-                  พบไฟล์โค้ดที่ถูกแก้ไขค้างไว้ในเครื่อง ({updateStatus.dirtyFiles.length} ไฟล์)
-                </div>
-                <div className="font-mono text-[11px] text-rose-200/90 max-h-20 overflow-y-auto">
-                  {updateStatus.dirtyFiles.join(', ')}
-                </div>
-                <div className="text-rose-200/80">
-                  กรุณา commit/discard การแก้ไขโค้ดในเครื่องก่อนอัปเดต เพื่อป้องกันข้อมูลหาย
-                </div>
-              </div>
-            ) : null}
+                {updateStatus.dirty ? (
+                  <div className="rounded-xl border border-rose-500/35 bg-rose-950/20 p-3 text-xs text-rose-200 space-y-1">
+                    <div className="font-medium">
+                      พบไฟล์โค้ดที่ถูกแก้ไขค้างไว้ในเครื่อง ({updateStatus.dirtyFiles.length} ไฟล์)
+                    </div>
+                    <div className="font-mono text-[11px] text-rose-200/90 max-h-20 overflow-y-auto">
+                      {updateStatus.dirtyFiles.join(', ')}
+                    </div>
+                    <div className="text-rose-200/80">
+                      กรุณา commit/discard การแก้ไขโค้ดในเครื่องก่อนอัปเดต เพื่อป้องกันข้อมูลหาย
+                    </div>
+                  </div>
+                ) : null}
+              </>
+            )}
 
             {updateStatus.activeServers.length > 0 ? (
               <div className="rounded-xl border border-amber-500/35 bg-amber-950/20 p-2.5 text-xs text-amber-200">
@@ -1002,7 +1373,69 @@ export function RemoteNodesView({
               </div>
             ) : null}
 
-            {updateStatus.isGitRepo && updateStatus.gitAvailable ? (
+            {updateStatus.mode === 'release' ? (
+              updateStatus.updateAvailable ? (
+                <div className="rounded-xl border border-violet-500/45 bg-violet-950/20 p-3.5 space-y-3">
+                  <div className="flex flex-wrap items-center justify-between gap-3">
+                    <div className="space-y-1 min-w-0">
+                      <div className="text-xs sm:text-sm font-semibold text-violet-200 flex items-center gap-2 flex-wrap">
+                        <span>พบเวอร์ชันใหม่ {updateStatus.latestVersion}</span>
+                        {formatMegabytes(updateStatus.assetSizeBytes) ? (
+                          <span className="px-2 py-0.5 rounded-full text-[11px] bg-violet-500/20 text-violet-200 border border-violet-400/30">
+                            {formatMegabytes(updateStatus.assetSizeBytes)}
+                          </span>
+                        ) : null}
+                      </div>
+                      <div className="text-xs text-slate-300 flex flex-wrap items-center gap-2">
+                        {updateStatus.assetName ? (
+                          <span className="font-mono text-[11px] text-slate-300">
+                            {updateStatus.assetName}
+                          </span>
+                        ) : null}
+                        {updateStatus.releaseUrl ? (
+                          <a
+                            href={updateStatus.releaseUrl}
+                            target="_blank"
+                            rel="noreferrer"
+                            className="text-sky-300 hover:underline inline-flex items-center gap-1"
+                          >
+                            <span>ดูรายละเอียด Release</span>
+                            <Icons.ExternalLink size={12} />
+                          </a>
+                        ) : null}
+                      </div>
+                    </div>
+
+                    <TactileButton
+                      type="button"
+                      className="btn btn-sm btn-primary"
+                      disabled={updateApplying || updateStatus.updating}
+                      onClick={() => void handleApplyUpdate()}
+                    >
+                      <Icons.Download size={15} />
+                      <span>
+                        {updateApplying || updateStatus.updating
+                          ? 'กำลังดาวน์โหลดและอัปเดต .exe...'
+                          : 'ดาวน์โหลดและอัปเดต .exe อัตโนมัติ'}
+                      </span>
+                    </TactileButton>
+                  </div>
+
+                  {updateStatus.releaseNotes ? (
+                    <div className="rounded-lg border border-slate-700/70 bg-slate-950/50 p-2.5 text-[11px] text-slate-300 whitespace-pre-wrap max-h-28 overflow-y-auto">
+                      {updateStatus.releaseNotes}
+                    </div>
+                  ) : null}
+                </div>
+              ) : updateStatus.latestVersion ? (
+                <div className="text-xs text-emerald-300 flex items-center gap-1.5">
+                  <Icons.Check size={14} />
+                  <span>
+                    เวอร์ชันตรงกับ Release ล่าสุดแล้ว ({updateStatus.latestVersion})
+                  </span>
+                </div>
+              ) : null
+            ) : updateStatus.isGitRepo && updateStatus.gitAvailable ? (
               updateStatus.updateAvailable ? (
                 <div className="rounded-xl border border-violet-500/45 bg-violet-950/20 p-3.5 flex flex-wrap items-center justify-between gap-3">
                   <div className="space-y-1 min-w-0">

@@ -1,16 +1,21 @@
 import fs from 'node:fs';
+import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import type { Server } from 'bun';
 import { Hono } from 'hono';
-import type { DashboardConfig } from './config.ts';
+import { type DashboardConfig, resolveAppRoot } from './config.ts';
 import { DashboardDatabase } from './db/sqlite.ts';
+import {
+  getEmbeddedClientAsset,
+  hasEmbeddedClientAssets,
+} from './lib/embedded-assets.ts';
+import { getRadminIp } from './lib/fs-utils.ts';
 import { readPropertiesFile } from './lib/properties.ts';
 import { PathValidationError, ServerPaths } from './lib/server-paths.ts';
 import {
   rbacMiddleware,
   SecurityManager,
-  type SessionInfo,
 } from './middleware/auth.ts';
 import { createOriginMiddleware, isOriginAllowed } from './middleware/origin.ts';
 import { createAuthRoutes } from './routes/auth.routes.ts';
@@ -21,11 +26,20 @@ import { createConsoleRoutes } from './routes/console.routes.ts';
 import { createContentRoutes } from './routes/content.routes.ts';
 import { createDiagnosticsRoutes } from './routes/diagnostics.routes.ts';
 import { createFilesRoutes } from './routes/files.routes.ts';
+import { type AppEnv } from './routes/helpers.ts';
 import { createModsRoutes } from './routes/mods.routes.ts';
 import { createNetworkRoutes } from './routes/network.routes.ts';
-import { createNodesRoutes } from './routes/nodes.routes.ts';
+import {
+  createNodesRoutes,
+  createPublicAutoRegisterRoutes,
+} from './routes/nodes.routes.ts';
 import { createPlayersRoutes } from './routes/players.routes.ts';
 import { createServersRoutes } from './routes/servers.routes.ts';
+import {
+  createSetupRoutes,
+  resolveEffectivePort,
+  resolveReachableHost,
+} from './routes/setup.routes.ts';
 import { createSystemRoutes } from './routes/system.routes.ts';
 import { createUpdateRoutes } from './routes/update.routes.ts';
 import { createUsersRoutes } from './routes/users.routes.ts';
@@ -40,10 +54,7 @@ import { DiscordService } from './services/discord-service.ts';
 import { FileService } from './services/file-service.ts';
 import { ItemIconService } from './services/item-icon-service.ts';
 import { ModService } from './services/mod-service.ts';
-import {
-  NetworkService,
-  type SpawnedPlayitProcess,
-} from './services/network-service.ts';
+import { NetworkService } from './services/network-service.ts';
 import { NodeProxyService } from './services/node-proxy-service.ts';
 import { NotificationBus } from './services/notification-bus.ts';
 import { PlayerService } from './services/player-service.ts';
@@ -59,6 +70,7 @@ import {
 import { UpgraderService } from './services/upgrader-service.ts';
 import {
   type RunCommandFn,
+  type UpdateMode,
   UpdateService,
 } from './services/update-service.ts';
 import { WorldService } from './services/world-service.ts';
@@ -90,13 +102,16 @@ export interface DashboardRuntimeOptions {
   externalScanIntervalMs?: number;
   wsBatchIntervalMs?: number;
   schedulerTickIntervalMs?: number;
-  playitAutoStopGraceMs?: number;
-  playitFindExecutableFn?: () => Promise<string | null>;
-  playitCheckExternalProcessFn?: () => Promise<number | null>;
-  playitSpawnFn?: (exePath: string) => SpawnedPlayitProcess;
   rootDir?: string;
   updateRunCmdFn?: RunCommandFn;
+  updateMode?: UpdateMode;
+  updateAppVersion?: string;
+  updateReleaseRepo?: string;
+  updateExecPath?: string;
+  updateFetchFn?: typeof fetch;
   onRequestRestart?: () => void;
+  autoRegisterRetryMs?: number;
+  testRemoteIp?: string;
 }
 
 const DEFAULT_PROJECT_ROOT = path.resolve(
@@ -108,6 +123,10 @@ export function createDashboardRuntime(
   config: DashboardConfig,
   options: DashboardRuntimeOptions = {},
 ) {
+  const appRoot = config.appRoot || resolveAppRoot();
+  const envPath = config.envPath || path.join(appRoot, '.env');
+  let listeningPort = config.port;
+
   fs.mkdirSync(config.serversPath, { recursive: true });
   fs.mkdirSync(config.dataDir, { recursive: true });
 
@@ -117,17 +136,20 @@ export function createDashboardRuntime(
     lookupUser: (username) => db.getDashboardUserAuth(username),
     onStaffLogin: (userId) => db.touchDashboardUserLogin(userId),
   });
-  const nodeProxyService = new NodeProxyService({
-    db,
-    remoteNodeTokenEnv: config.remoteNodeToken,
-  });
-  security.setNodeTokenValidator((token) =>
-    nodeProxyService.verifyIncomingToken(token),
-  );
   const wsHub = new WsHub({
     batchIntervalMs: options.wsBatchIntervalMs ?? 50,
   });
   const notificationBus = new NotificationBus(50, wsHub);
+  const nodeProxyService = new NodeProxyService({
+    db,
+    remoteNodeTokenEnv: config.remoteNodeToken,
+    wsHub,
+    notificationBus,
+    autoRegisterRetryMs: options.autoRegisterRetryMs,
+  });
+  security.setNodeTokenValidator((token) =>
+    nodeProxyService.verifyIncomingToken(token),
+  );
   const rconService = new RconService({
     serverPaths,
     rconClass: options.rconClass,
@@ -143,17 +165,20 @@ export function createDashboardRuntime(
     getServerIpPort: async (serverName) => {
       const pub = db.getServerNetworkConfig(serverName).publicAddress.trim();
       if (pub) return pub;
-      try {
-        const props = await readPropertiesFile(
-          path.join(serverPaths.resolveServer(serverName), 'server.properties'),
-        );
-        const port = Number.parseInt(props['server-port'] || '25565', 10) || 25565;
-        const matchedSlot = db
-          .listPublicSlots()
-          .find((s) => s.enabled && s.localPort === port);
-        if (matchedSlot) return matchedSlot.publicAddress;
-      } catch {
-        // Ignore property read fallback errors
+      if (!config.publicHost) {
+        const radminIp = getRadminIp();
+        if (radminIp) {
+          try {
+            const props = await readPropertiesFile(
+              path.join(serverPaths.resolveServer(serverName), 'server.properties'),
+            );
+            const port =
+              Number.parseInt(props['server-port'] || '25565', 10) || 25565;
+            return `${radminIp}:${port}`;
+          } catch {
+            // Fall back to installer helper
+          }
+        }
       }
       return installerRef.getServerIpPort(serverName);
     },
@@ -188,8 +213,6 @@ export function createDashboardRuntime(
     processManager.getRecentLogs(serverName, limit),
   );
 
-  let networkServiceRef: NetworkService | null = null;
-
   const telemetryService = new TelemetryService({
     serverPaths,
     processManager,
@@ -201,11 +224,6 @@ export function createDashboardRuntime(
     maxUploadMb: config.maxUploadMb,
     discordWebhookConfigured: Boolean(config.discordWebhookUrl),
     isBackupInProgressFn: (name) => backupService.isBackupInProgress(name),
-    getPlayitSummaryFn: () =>
-      networkServiceRef?.getCachedPlayitSummary() ?? {
-        running: false,
-        domain: null,
-      },
     sampleIntervalMs: options.sampleIntervalMs ?? 2000,
   });
 
@@ -213,11 +231,6 @@ export function createDashboardRuntime(
     if (event === 'stopped' || event === 'crashed') {
       telemetryService.markServerStopped(serverName);
     }
-    void networkServiceRef
-      ?.handleServerLifecycleChange(serverName, event, () =>
-        processManager.hasAnyActiveServer(),
-      )
-      .catch(() => {});
     void telemetryService.collectSample({ forceRcon: true }).catch(() => {});
   });
 
@@ -288,19 +301,7 @@ export function createDashboardRuntime(
     db,
     serverInstaller: installerRef,
     publicHost: config.publicHost,
-    notificationBus,
     onStatusChanged: () => telemetryService.refreshCachedNetworkState(),
-    autoStopGraceMs: options.playitAutoStopGraceMs,
-    findExecutableFn: options.playitFindExecutableFn,
-    checkExternalProcessFn: options.playitCheckExternalProcessFn,
-    spawnPlayitFn: options.playitSpawnFn,
-  });
-  networkServiceRef = networkService;
-  processManager.setBeforeStartHook(async (name) => {
-    await networkService.prepareServerForStart(
-      name,
-      processManager.getActiveServerNames(),
-    );
   });
 
   const schedulerService = new SchedulerService({
@@ -328,30 +329,38 @@ export function createDashboardRuntime(
   });
 
   const updateService = new UpdateService({
-    rootDir: options.rootDir ?? DEFAULT_PROJECT_ROOT,
+    rootDir:
+      options.rootDir ??
+      (config.compiledBinary ? appRoot : DEFAULT_PROJECT_ROOT),
+    mode: options.updateMode ?? (config.compiledBinary ? 'release' : 'git'),
+    appVersion: options.updateAppVersion,
+    releaseRepo: options.updateReleaseRepo,
+    execPath: options.updateExecPath,
+    fetchFn: options.updateFetchFn,
     processManager,
     notificationBus,
     runCmdFn: options.updateRunCmdFn,
     onRequestRestart: options.onRequestRestart,
   });
 
-  const app = new Hono<{
-    Bindings: { clientIp?: string };
-    Variables: {
-      user: SessionInfo;
-      sessionToken: string;
-      clientIp: string;
-    };
-  }>();
+  const socketIpMap = new WeakMap<Request, string>();
+  const app = new Hono<AppEnv>();
 
   app.use('*', async (c, next) => {
+    const socketIp =
+      socketIpMap.get(c.req.raw) ??
+      c.env?.peerIp ??
+      options.testRemoteIp ??
+      '';
     const ipFromEnv = c.env?.clientIp;
     const xff = c.req.header('x-forwarded-for');
     const clientIp =
+      socketIp ||
       ipFromEnv ||
       (xff ? xff.split(',')[0].trim() : '') ||
       c.req.header('x-real-ip') ||
       '127.0.0.1';
+    c.set('peerIp', socketIp);
     c.set('clientIp', clientIp);
     return next();
   });
@@ -365,11 +374,76 @@ export function createDashboardRuntime(
     }),
   );
 
+  app.use('/api/*', async (c, next) => {
+    if (!config.setupRequired) return next();
+    const pathname = new URL(c.req.url).pathname;
+    if (
+      pathname === '/api/health' ||
+      pathname === '/api/setup' ||
+      pathname.startsWith('/api/setup/')
+    ) {
+      return next();
+    }
+    return c.json(
+      {
+        success: false,
+        setupRequired: true,
+        error: 'กรุณาตั้งค่าเริ่มต้นก่อนใช้งาน',
+      },
+      503,
+    );
+  });
+
+  app.get('/api/health', (c) =>
+    c.json({
+      success: true,
+      ok: true,
+      setupRequired: Boolean(config.setupRequired),
+    }),
+  );
+
+  app.route(
+    '/api/setup',
+    createSetupRoutes({
+      config,
+      appRoot,
+      envPath,
+      db,
+      security,
+      serverPaths,
+      nodeProxyService,
+      telemetryService,
+      getListeningPort: () => listeningPort,
+    }),
+  );
+
+  app.route(
+    '/api',
+    createPublicAutoRegisterRoutes({
+      nodeProxyService,
+      getOwnerName: () => config.nodeName || os.hostname(),
+    }),
+  );
+
   app.use('/api/*', security.honoMiddleware());
   app.use('/api/*', rbacMiddleware());
 
   app.route('/api/auth', createAuthRoutes({ security, db }));
-  app.route('/api', createNodesRoutes({ nodeProxyService, db }));
+  app.route(
+    '/api',
+    createNodesRoutes({
+      nodeProxyService,
+      db,
+      getSelfIdentity: (c) => {
+        const port = resolveEffectivePort(c, config, () => listeningPort);
+        const hostIp = resolveReachableHost(config);
+        return {
+          nodeName: config.nodeName || os.hostname(),
+          baseUrl: `http://${hostIp}:${port}`,
+        };
+      },
+    }),
+  );
 
   app.use('/api/*', async (c, next) => {
     const targetNode = (
@@ -382,6 +456,9 @@ export function createDashboardRuntime(
     }
     const pathname = new URL(c.req.url).pathname;
     if (
+      pathname === '/api/health' ||
+      pathname === '/api/setup' ||
+      pathname.startsWith('/api/setup/') ||
       pathname === '/api/auth' ||
       pathname.startsWith('/api/auth/') ||
       pathname === '/api/nodes' ||
@@ -458,7 +535,6 @@ export function createDashboardRuntime(
     '/api',
     createNetworkRoutes({
       networkService,
-      processManager,
       db,
     }),
   );
@@ -513,7 +589,7 @@ export function createDashboardRuntime(
     c.json({ success: false, error: 'ไม่พบ API Endpoint นี้' }, 404),
   );
 
-  // Strict dist/client static serving (never exposes source, .env, or sqlite files)
+  // Strict embedded/dist client static serving (never exposes source, .env, or sqlite files)
   app.get('*', (c) => {
     let rawPath = c.req.path;
     try {
@@ -528,10 +604,44 @@ export function createDashboardRuntime(
 
     const rel = rawPath.replace(/^\/+/, '') || 'index.html';
     const segments = rel.split('/');
-    if (
-      segments.some((s) => s === '.' || s === '..' || s.startsWith('.')) ||
-      !fs.existsSync(config.distDir)
-    ) {
+    if (segments.some((s) => s === '.' || s === '..' || s.startsWith('.'))) {
+      return c.text('Not Found', 404);
+    }
+
+    // SPA HTML5 fallback only for clean routes without file extension
+    const hasExtension = path.extname(rel).length > 0;
+    const isInternalPrefix =
+      rel.startsWith('src/') ||
+      rel.startsWith('data/') ||
+      rel.startsWith('tests/') ||
+      rel.startsWith('node_modules/');
+
+    if (hasEmbeddedClientAssets()) {
+      const embeddedPath = getEmbeddedClientAsset(rel);
+      if (embeddedPath) {
+        const ext = path.extname(rel).toLowerCase();
+        return new Response(Bun.file(embeddedPath), {
+          status: 200,
+          headers: {
+            'Content-Type': MIME_TYPES[ext] || 'application/octet-stream',
+          },
+        });
+      }
+
+      if (!hasExtension && !isInternalPrefix) {
+        const indexEmbedded = getEmbeddedClientAsset('index.html');
+        if (indexEmbedded) {
+          return new Response(Bun.file(indexEmbedded), {
+            status: 200,
+            headers: { 'Content-Type': MIME_TYPES['.html'] },
+          });
+        }
+      }
+
+      return c.text('Not Found', 404);
+    }
+
+    if (!fs.existsSync(config.distDir)) {
       return c.text('Not Found', 404);
     }
 
@@ -555,14 +665,6 @@ export function createDashboardRuntime(
       });
     }
 
-    // SPA HTML5 fallback only for clean routes without file extension
-    const hasExtension = path.extname(rel).length > 0;
-    const isInternalPrefix =
-      rel.startsWith('src/') ||
-      rel.startsWith('data/') ||
-      rel.startsWith('tests/') ||
-      rel.startsWith('node_modules/');
-
     if (!hasExtension && !isInternalPrefix) {
       const indexHtml = path.join(config.distDir, 'index.html');
       if (fs.existsSync(indexHtml)) {
@@ -579,8 +681,14 @@ export function createDashboardRuntime(
   const proxyUpstreams = new Set<WebSocket>();
 
   function handleFetch(req: Request, server: Server<WsClientData>): Response | Promise<Response | undefined> | undefined {
+    if (server.port) {
+      listeningPort = server.port;
+    }
     const url = new URL(req.url);
     if (url.pathname === '/ws') {
+      if (config.setupRequired) {
+        return new Response('Setup required', { status: 503 });
+      }
       const origin = req.headers.get('origin');
       const hostHeader = req.headers.get('host');
       if (
@@ -646,8 +754,9 @@ export function createDashboardRuntime(
       return new Response('WebSocket upgrade failed', { status: 400 });
     }
 
-    const clientIp = server.requestIP(req)?.address || '127.0.0.1';
-    return app.fetch(req, { clientIp });
+    const socketIp = server.requestIP(req)?.address || '';
+    socketIpMap.set(req, socketIp);
+    return app.fetch(req, { clientIp: socketIp, peerIp: socketIp });
   }
 
   const websocket = {
@@ -766,10 +875,10 @@ export function createDashboardRuntime(
   };
 
   function shutdown() {
+    nodeProxyService.shutdown();
     updateService.shutdown();
     schedulerService.shutdown();
     telemetryService.shutdown();
-    networkService.shutdown();
     processManager.shutdown();
     void rconService.closeAll().catch(() => {});
     for (const upstream of proxyUpstreams) {

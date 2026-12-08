@@ -4,10 +4,15 @@ import type { DashboardDatabase } from '../db/sqlite.ts';
 import type { SessionInfo } from '../middleware/auth.ts';
 
 export type AppEnv = {
+  Bindings: {
+    clientIp?: string;
+    peerIp?: string;
+  };
   Variables: {
     user: SessionInfo;
     sessionToken: string;
     clientIp: string;
+    peerIp: string;
   };
 };
 

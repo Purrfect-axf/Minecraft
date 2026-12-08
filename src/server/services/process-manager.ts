@@ -88,7 +88,6 @@ export class ProcessManager {
   private discordTimer: ReturnType<typeof setInterval> | null = null;
   private onStateChangeCb?: (serverName: string, event?: ProcessStateEvent) => void;
   private onConsoleLineCb?: (serverName: string, line: string) => void;
-  private beforeStartHookCb?: (serverName: string) => Promise<void>;
 
   constructor({
     serverPaths,
@@ -154,10 +153,6 @@ export class ProcessManager {
     cb: (serverName: string, line: string) => void,
   ): void {
     this.onConsoleLineCb = cb;
-  }
-
-  setBeforeStartHook(cb: (serverName: string) => Promise<void>): void {
-    this.beforeStartHookCb = cb;
   }
 
   private emitStateChange(
@@ -614,14 +609,6 @@ export class ProcessManager {
       }
     } catch {
       // No zombie process
-    }
-
-    if (this.beforeStartHookCb) {
-      try {
-        await this.beforeStartHookCb(serverName);
-      } catch {
-        // Non-fatal pre-start hook failure must not block server startup
-      }
     }
 
     const launch = await this.parseLaunchCommand(targetFolder);

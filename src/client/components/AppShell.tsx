@@ -577,13 +577,11 @@ export function AppShell({
                 <div className="flex flex-wrap items-center gap-2.5 text-sm">
                   {hasPublicAddress ? (
                     <span className="inline-flex items-center px-2 py-0.5 rounded-full border border-emerald-500/40 bg-emerald-500/15 text-emerald-300 text-[11px] font-semibold">
-                      Public
-                    </span>
-                  ) : null}
-                  {activeSummary.playitRunning ? (
-                    <span className="inline-flex items-center gap-1.5 px-2 py-0.5 rounded-full border border-emerald-500/35 bg-emerald-500/10 text-emerald-300 text-[11px] font-medium">
-                      <span className="w-1.5 h-1.5 rounded-full bg-emerald-400" />
-                      <span>{hasPublicAddress ? 'Playit' : 'Playit รันอยู่'}</span>
+                      {/^26\.\d+\.\d+\.\d+(:\d+)?$/.test(
+                        activeSummary.publicAddress || '',
+                      )
+                        ? 'Radmin VPN'
+                        : 'Public'}
                     </span>
                   ) : null}
                   <span

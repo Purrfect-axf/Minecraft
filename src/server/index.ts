@@ -1,14 +1,93 @@
+import { spawn } from 'node:child_process';
+import fs from 'node:fs';
 import type { Server } from 'bun';
-import { createConfig } from './config.ts';
-import { getPreferredLanIp } from './lib/fs-utils.ts';
 import { createDashboardRuntime } from './app.ts';
+import { createConfig } from './config.ts';
+import { getPreferredLanIp, getRadminIp } from './lib/fs-utils.ts';
 import type { WsClientData } from './services/ws-hub.ts';
 
-function main() {
-  const config = createConfig();
+function escapePowerShellSingleQuoted(value: string): string {
+  return value.replace(/'/g, "''");
+}
+
+function openBrowserOnce(port: number): void {
+  if (process.argv.includes('--no-browser') || process.env.NO_AUTO_OPEN === '1') {
+    return;
+  }
+  if (process.platform !== 'win32') return;
+  try {
+    const child = spawn(
+      'cmd',
+      ['/c', 'start', '', `http://127.0.0.1:${port}`],
+      {
+        detached: true,
+        stdio: 'ignore',
+        windowsHide: true,
+      },
+    );
+    child.unref();
+  } catch {
+    // Non-fatal if OS browser launch fails
+  }
+}
+
+export function startDashboardServer(): void {
+  const config = createConfig({ allowSetupMode: true });
+
+  if (config.compiledBinary) {
+    try {
+      const oldExePath = `${process.execPath}.old`;
+      if (fs.existsSync(oldExePath)) {
+        fs.unlinkSync(oldExePath);
+      }
+    } catch {
+      // Ignore if previous executable handle is still closing
+    }
+  }
+
   let server: Server<WsClientData> | null = null;
   const runtime = createDashboardRuntime(config, {
     onRequestRestart: () => {
+      if (config.compiledBinary) {
+        console.log('Update complete. Relaunching standalone executable...');
+        if (process.platform === 'win32') {
+          try {
+            const psScript = [
+              'Start-Sleep -Milliseconds 1200',
+              `Start-Process -FilePath '${escapePowerShellSingleQuoted(process.execPath)}' -ArgumentList '--no-browser' -WorkingDirectory '${escapePowerShellSingleQuoted(config.appRoot)}'`,
+            ].join('; ');
+            const encoded = Buffer.from(psScript, 'utf16le').toString('base64');
+            const child = spawn(
+              'powershell.exe',
+              [
+                '-NoProfile',
+                '-NonInteractive',
+                '-WindowStyle',
+                'Hidden',
+                '-EncodedCommand',
+                encoded,
+              ],
+              {
+                detached: true,
+                stdio: 'ignore',
+                windowsHide: true,
+                cwd: config.appRoot,
+              },
+            );
+            child.unref();
+          } catch (err) {
+            console.error('Failed to spawn standalone relaunch helper:', err);
+          }
+        }
+        try {
+          runtime.shutdown();
+        } catch {}
+        try {
+          server?.stop(true);
+        } catch {}
+        process.exit(0);
+      }
+
       console.log('Update complete. Restarting dashboard (exit code 42)...');
       try {
         runtime.shutdown();
@@ -29,16 +108,29 @@ function main() {
     websocket: runtime.websocket,
   });
 
+  if (config.compiledBinary && server.port) {
+    openBrowserOnce(server.port);
+  }
+
   // Warm up initial telemetry & external process scan asynchronously after listen
   void runtime.services.processManager.scanAllExternalProcesses().catch(() => {});
   void runtime.services.telemetryService.collectSample().catch(() => {});
 
+  const radminIp = getRadminIp();
   const lanIp = getPreferredLanIp();
   console.log(
     `MC Server Cockpit v2 listening on http://${config.host === '0.0.0.0' ? '127.0.0.1' : config.host}:${server.port}`,
   );
   if (config.host === '0.0.0.0') {
+    if (radminIp) {
+      console.log(`Radmin VPN URL: http://${radminIp}:${server.port}`);
+    }
     console.log(`LAN URL: http://${lanIp}:${server.port}`);
+  }
+  if (config.setupRequired) {
+    console.log(
+      `First-run setup required! Open http://127.0.0.1:${server.port} in your browser to complete setup.`,
+    );
   }
   console.log(`Servers folder: ${config.serversPath}`);
   console.log(`SQLite data dir: ${config.dataDir}`);
@@ -53,4 +145,6 @@ function main() {
   process.on('SIGTERM', gracefulShutdown);
 }
 
-main();
+if (import.meta.main) {
+  startDashboardServer();
+}

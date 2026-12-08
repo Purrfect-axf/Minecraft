@@ -1,12 +1,16 @@
 import { afterEach, describe, expect, test } from 'bun:test';
+import crypto from 'node:crypto';
+import fs from 'node:fs';
 import fsp from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
 import type { Server } from 'bun';
 import { createDashboardRuntime } from '../src/server/app.ts';
 import type { DashboardConfig } from '../src/server/config.ts';
+import { registerEmbeddedClientAssets } from '../src/server/lib/embedded-assets.ts';
 import { NotificationBus } from '../src/server/services/notification-bus.ts';
 import {
+  compareSemver,
   redactCredentials,
   sanitizeRemoteUrl,
   UpdateService,
@@ -503,5 +507,309 @@ describe('GitHub Auto-Update Engine (UpdateService + /api/update RBAC)', () => {
     expect(auditData.entries.some((e) => e.action === 'system.update_apply')).toBe(
       true,
     );
+  });
+
+  test('compareSemver compares versions with optional v prefix and prerelease tags', () => {
+    expect(compareSemver('2.0.0', 'v2.1.0')).toBe(1);
+    expect(compareSemver('v2.0.0', '2.0.0')).toBe(0);
+    expect(compareSemver('2.1.0', 'v2.0.0')).toBe(-1);
+    expect(compareSemver('2.0.9', 'v2.0.10')).toBe(1);
+    expect(compareSemver('2.1.0-beta.1', 'v2.1.0')).toBe(1);
+    expect(compareSemver('2.1.0', 'v2.1.0-rc.1')).toBe(-1);
+    expect(compareSemver('2.0.0', 'invalid-tag')).toBe(0);
+  });
+
+  test('release mode fetches latest GitHub release, verifies SHA-256, swaps binary safely, and triggers restart', async () => {
+    const tempRoot = await fsp.mkdtemp(path.join(os.tmpdir(), 'mc-v2-rel-'));
+    tempDirs.push(tempRoot);
+    const execPath = path.join(tempRoot, 'mc-dashboard-win-x64.exe');
+    const oldBytes = Buffer.from('OLD_BINARY_v2.0.0');
+    const newBytes = Buffer.from('NEW_BINARY_v2.1.0_PAYLOAD');
+    const expectedSha = crypto.createHash('sha256').update(newBytes).digest('hex');
+    await fsp.writeFile(execPath, oldBytes);
+
+    const longBody = 'A'.repeat(1800);
+    const fetchCalls: string[] = [];
+    const mockFetch: typeof fetch = (async (input: string | URL | Request, init?: RequestInit) => {
+      const url = typeof input === 'string' ? input : input instanceof URL ? input.toString() : input.url;
+      fetchCalls.push(url);
+      if (url === 'https://api.github.com/repos/Purrfect-axf/Minecraft/releases/latest') {
+        const headers = new Headers(init?.headers);
+        expect(headers.get('Accept')).toBe('application/vnd.github+json');
+        expect(headers.get('User-Agent')).toBe('mc-dashboard-v2');
+        return new Response(
+          JSON.stringify({
+            tag_name: 'v2.1.0',
+            html_url: 'https://github.com/Purrfect-axf/Minecraft/releases/tag/v2.1.0',
+            body: longBody,
+            published_at: '2026-12-08T12:00:00Z',
+            assets: [
+              {
+                name: 'mc-dashboard-win-x64.exe',
+                browser_download_url: 'https://github.com/Purrfect-axf/Minecraft/releases/download/v2.1.0/mc-dashboard-win-x64.exe',
+                size: newBytes.byteLength,
+              },
+              {
+                name: 'mc-dashboard-win-x64.exe.sha256',
+                browser_download_url: 'https://github.com/Purrfect-axf/Minecraft/releases/download/v2.1.0/mc-dashboard-win-x64.exe.sha256',
+                size: 96,
+              },
+            ],
+          }),
+          { status: 200, headers: { 'Content-Type': 'application/json' } },
+        );
+      }
+      if (url.endsWith('.sha256')) {
+        return new Response(`${expectedSha}  mc-dashboard-win-x64.exe\n`, { status: 200 });
+      }
+      if (url.endsWith('.exe')) {
+        return new Response(newBytes, { status: 200 });
+      }
+      return new Response('Not Found', { status: 404 });
+    }) as typeof fetch;
+
+    let restartCount = 0;
+    const bus = new NotificationBus();
+    const svc = new UpdateService({
+      rootDir: tempRoot,
+      mode: 'release',
+      appVersion: '2.0.0',
+      releaseRepo: 'Purrfect-axf/Minecraft',
+      execPath,
+      fetchFn: mockFetch,
+      processManager: { getActiveServerNames: () => [] },
+      notificationBus: bus,
+      onRequestRestart: () => {
+        restartCount++;
+      },
+    });
+    cleanups.push(() => svc.shutdown());
+
+    const status = await svc.getStatus({ fetchRemote: true });
+    expect(status.mode).toBe('release');
+    expect(status.appVersion).toBe('2.0.0');
+    expect(status.latestVersion).toBe('v2.1.0');
+    expect(status.updateAvailable).toBe(true);
+    expect(status.assetName).toBe('mc-dashboard-win-x64.exe');
+    expect(status.assetSizeBytes).toBe(newBytes.byteLength);
+    expect(status.releaseNotes?.length).toBe(1500);
+    expect(status.releaseNotes?.endsWith('...')).toBe(true);
+
+    // Cached release metadata is preserved without fetching remote again
+    const callsBeforeCached = fetchCalls.length;
+    const cachedStatus = await svc.getStatus({ fetchRemote: false });
+    expect(fetchCalls.length).toBe(callsBeforeCached);
+    expect(cachedStatus.latestVersion).toBe('v2.1.0');
+    expect(cachedStatus.updateAvailable).toBe(true);
+
+    // Apply update -> downloads, verifies SHA-256, swaps .exe/.old, cleans .new, requests restart
+    const result = await svc.applyUpdate({ restart: true });
+    expect(result.updated).toBe(true);
+    expect(result.previousCommit).toBe('2.0.0');
+    expect(result.currentCommit).toBe('v2.1.0');
+    expect(result.restarting).toBe(true);
+    expect(fs.readFileSync(execPath).equals(newBytes)).toBe(true);
+    expect(fs.readFileSync(`${execPath}.old`).equals(oldBytes)).toBe(true);
+    expect(fs.existsSync(`${execPath}.new`)).toBe(false);
+    expect(bus.list()[0]?.title).toContain('อัปเดตแดชบอร์ดสำเร็จ');
+
+    await new Promise((r) => setTimeout(r, 950));
+    expect(restartCount).toBe(1);
+  });
+
+  test('release mode rejects SHA-256 mismatch, deletes .new, and protects existing binary', async () => {
+    const tempRoot = await fsp.mkdtemp(path.join(os.tmpdir(), 'mc-v2-rel-bad-'));
+    tempDirs.push(tempRoot);
+    const execPath = path.join(tempRoot, 'mc-dashboard-win-x64.exe');
+    const originalBytes = Buffer.from('ORIGINAL_UNTOUCHED_EXE');
+    await fsp.writeFile(execPath, originalBytes);
+
+    const mockFetch: typeof fetch = (async (input: string | URL | Request) => {
+      const url = typeof input === 'string' ? input : input instanceof URL ? input.toString() : input.url;
+      if (url.endsWith('/releases/latest')) {
+        return new Response(
+          JSON.stringify({
+            tag_name: 'v2.2.0',
+            assets: [
+              {
+                name: 'mc-dashboard-win-x64.exe',
+                browser_download_url: 'https://github.com/Purrfect-axf/Minecraft/releases/download/v2.2.0/mc-dashboard-win-x64.exe',
+              },
+              {
+                name: 'mc-dashboard-win-x64.exe.sha256',
+                browser_download_url: 'https://github.com/Purrfect-axf/Minecraft/releases/download/v2.2.0/mc-dashboard-win-x64.exe.sha256',
+              },
+            ],
+          }),
+          { status: 200 },
+        );
+      }
+      if (url.endsWith('.sha256')) {
+        return new Response(`${'0'.repeat(64)}  mc-dashboard-win-x64.exe\n`, { status: 200 });
+      }
+      if (url.endsWith('.exe')) {
+        return new Response(Buffer.from('CORRUPTED_OR_TAMPERED_EXE'), { status: 200 });
+      }
+      return new Response('Not Found', { status: 404 });
+    }) as typeof fetch;
+
+    const svc = new UpdateService({
+      rootDir: tempRoot,
+      mode: 'release',
+      appVersion: '2.0.0',
+      execPath,
+      fetchFn: mockFetch,
+      processManager: { getActiveServerNames: () => [] },
+    });
+
+    let err: (Error & { status?: number }) | null = null;
+    try {
+      await svc.applyUpdate({ restart: false });
+    } catch (e) {
+      err = e as Error & { status?: number };
+    }
+    expect(err?.status).toBe(500);
+    expect(err?.message).toContain('SHA-256');
+    expect(fs.readFileSync(execPath).equals(originalBytes)).toBe(true);
+    expect(fs.existsSync(`${execPath}.new`)).toBe(false);
+    expect(fs.existsSync(`${execPath}.old`)).toBe(false);
+  });
+
+  test('release mode enforces 409 running-server guard, up-to-date short-circuit, and HTTPS URL check', async () => {
+    const tempRoot = await fsp.mkdtemp(path.join(os.tmpdir(), 'mc-v2-rel-guard-'));
+    tempDirs.push(tempRoot);
+    const execPath = path.join(tempRoot, 'mc-dashboard-win-x64.exe');
+    await fsp.writeFile(execPath, 'EXISTING_EXE');
+
+    let latestTag = 'v2.1.0';
+    let exeUrl = 'https://github.com/Purrfect-axf/Minecraft/releases/download/v2.1.0/mc-dashboard-win-x64.exe';
+    let fetchHits = 0;
+
+    const mockFetch: typeof fetch = (async (input: string | URL | Request) => {
+      fetchHits++;
+      const url = typeof input === 'string' ? input : input instanceof URL ? input.toString() : input.url;
+      if (url.endsWith('/releases/latest')) {
+        return new Response(
+          JSON.stringify({
+            tag_name: latestTag,
+            assets: [
+              { name: 'mc-dashboard-win-x64.exe', browser_download_url: exeUrl },
+              {
+                name: 'mc-dashboard-win-x64.exe.sha256',
+                browser_download_url: 'https://github.com/Purrfect-axf/Minecraft/releases/download/v2.1.0/mc-dashboard-win-x64.exe.sha256',
+              },
+            ],
+          }),
+          { status: 200 },
+        );
+      }
+      return new Response('unexpected', { status: 500 });
+    }) as typeof fetch;
+
+    const runningSvc = new UpdateService({
+      rootDir: tempRoot,
+      mode: 'release',
+      appVersion: '2.0.0',
+      execPath,
+      fetchFn: mockFetch,
+      processManager: { getActiveServerNames: () => ['Survival'] },
+    });
+
+    let conflictErr: (Error & { status?: number }) | null = null;
+    try {
+      await runningSvc.applyUpdate({ allowWhileRunning: false });
+    } catch (e) {
+      conflictErr = e as Error & { status?: number };
+    }
+    expect(conflictErr?.status).toBe(409);
+    expect(fetchHits).toBe(0);
+
+    // Up-to-date check when allowWhileRunning: true
+    latestTag = 'v2.0.0';
+    const upToDate = await runningSvc.applyUpdate({ allowWhileRunning: true });
+    expect(upToDate.updated).toBe(false);
+    expect(fetchHits).toBe(1);
+
+    // Non-HTTPS download URL rejected
+    latestTag = 'v2.2.0';
+    exeUrl = 'http://insecure.example.com/mc-dashboard-win-x64.exe';
+    let httpsErr: (Error & { status?: number }) | null = null;
+    try {
+      await runningSvc.applyUpdate({ allowWhileRunning: true });
+    } catch (e) {
+      httpsErr = e as Error & { status?: number };
+    }
+    expect(httpsErr?.status).toBe(400);
+    expect(httpsErr?.message).toContain('HTTPS');
+  });
+
+  test('embedded client assets serve index, JS bundles, and clean SPA routes without distDir on disk', async () => {
+    const tempRoot = await fsp.mkdtemp(path.join(os.tmpdir(), 'mc-v2-emb-'));
+    tempDirs.push(tempRoot);
+    const assetDir = path.join(tempRoot, 'embedded');
+    await fsp.mkdir(assetDir, { recursive: true });
+    const indexPath = path.join(assetDir, 'index.html');
+    const jsPath = path.join(assetDir, 'app.js');
+    await fsp.writeFile(indexPath, '<!doctype html><html><body>EMBEDDED_OK</body></html>', 'utf8');
+    await fsp.writeFile(jsPath, 'console.log("embedded");', 'utf8');
+
+    registerEmbeddedClientAssets({
+      'index.html': indexPath,
+      'assets/app.js': jsPath,
+    });
+    cleanups.push(() => registerEmbeddedClientAssets({}));
+
+    const config: DashboardConfig = {
+      password: 'owner-secret-password',
+      serversPath: path.join(tempRoot, 'servers'),
+      dataDir: path.join(tempRoot, 'data'),
+      distDir: path.join(tempRoot, 'nonexistent-dist'),
+      host: '127.0.0.1',
+      port: 0,
+      publicHost: '127.0.0.1',
+      maxUploadMb: 10,
+      maxUploadBytes: 10 * 1024 * 1024,
+      discordWebhookUrl: '',
+    };
+
+    const runtime = createDashboardRuntime(config, {
+      sampleIntervalMs: 0,
+      externalScanIntervalMs: 0,
+      schedulerTickIntervalMs: 0,
+    });
+    const server: Server<WsClientData> = Bun.serve({
+      hostname: '127.0.0.1',
+      port: 0,
+      fetch(req, srv) {
+        return runtime.handleFetch(req, srv);
+      },
+      websocket: runtime.websocket,
+    });
+    cleanups.push(() => {
+      server.stop(true);
+      runtime.shutdown();
+    });
+
+    const baseUrl = `http://127.0.0.1:${server.port}`;
+
+    const rootRes = await fetch(`${baseUrl}/`);
+    expect(rootRes.status).toBe(200);
+    expect(rootRes.headers.get('content-type')).toContain('text/html');
+    expect(await rootRes.text()).toContain('EMBEDDED_OK');
+
+    const jsRes = await fetch(`${baseUrl}/assets/app.js`);
+    expect(jsRes.status).toBe(200);
+    expect(jsRes.headers.get('content-type')).toContain('application/javascript');
+    expect(await jsRes.text()).toContain('console.log("embedded")');
+
+    const spaRes = await fetch(`${baseUrl}/servers/Lobby`);
+    expect(spaRes.status).toBe(200);
+    expect(await spaRes.text()).toContain('EMBEDDED_OK');
+
+    const blockedInternal = await fetch(`${baseUrl}/src/server/index.ts`);
+    expect(blockedInternal.status).toBe(404);
+
+    const blockedTraversal = await fetch(`${baseUrl}/../.env`);
+    expect(blockedTraversal.status).toBe(404);
   });
 });

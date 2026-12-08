@@ -48,8 +48,6 @@ export interface ServerSummary {
   port: string;
   ipPort: string;
   publicAddress?: string | null;
-  playitRunning?: boolean;
-  autoStartPlayit?: boolean;
   playersOnline: number;
   playersMax: number;
   tps: number | null;
@@ -399,6 +397,7 @@ export type WsServerMessage =
   | { type: 'job:progress'; job: JobProgress }
   | { type: 'notification:new'; notification: NotificationItem }
   | { type: 'chat:message'; serverName: string; entry: ChatMessageEntry }
+  | { type: 'nodes:updated'; action: 'registered' | 'updated'; node: RemoteNodeSummary }
   | { type: 'subscribed'; serverName: string }
   | { type: 'pong'; ts: number };
 
@@ -728,50 +727,26 @@ export interface UpgradeCompatibilityPlan {
   rollback: UpgradeRollbackInfo;
 }
 
-export interface PlayitPortSlot {
-  id: number;
-  localPort: number;
-  publicAddress: string;
-  label: string;
-  enabled: boolean;
-  createdAt: string;
-  updatedAt: string;
-  inUseBy?: string | null;
-}
-
 export interface NetworkShareConfig {
   serverName: string;
   publicAddress: string;
   welcomeNote: string;
-  autoStartPlayit: boolean;
-  autoStopPlayit: boolean;
-  usePublicPool: boolean;
   updatedAt: string | null;
-}
-
-export interface PlayitStatus {
-  installed: boolean;
-  executablePath: string | null;
-  running: boolean;
-  managedByDashboard: boolean;
-  pid: number | null;
-  domain: string | null;
-  claimUrl: string | null;
-  recentLogs: string[];
 }
 
 export interface ServerNetworkStatus {
   serverName: string;
   serverPort: number;
-  portReachable: boolean;
+  portListening: boolean;
+  radminIp: string | null;
+  radminAddress: string | null;
   lanIp: string;
   lanAddress: string;
+  localAddress: string;
   publicHostEnv: string;
   loader: string;
   gameVersion: string;
-  playit: PlayitStatus;
   shareConfig: NetworkShareConfig;
-  publicSlots?: PlayitPortSlot[];
 }
 
 export interface RemoteNodeSummary {
@@ -797,7 +772,14 @@ export interface LocalNodeTokenStatus {
 }
 
 export interface DashboardUpdateStatus {
+  mode: 'git' | 'release';
   appVersion: string;
+  releaseRepo?: string | null;
+  latestVersion?: string | null;
+  releaseUrl?: string | null;
+  releaseNotes?: string | null;
+  assetName?: string | null;
+  assetSizeBytes?: number | null;
   isGitRepo: boolean;
   gitAvailable: boolean;
   branch: string | null;
@@ -825,4 +807,63 @@ export interface DashboardUpdateApplyResult {
   restarting: boolean;
   steps: string[];
   message: string;
+}
+
+export interface OwnerInviteFile {
+  version: 1;
+  ownerName: string;
+  ownerUrl: string;
+  inviteToken: string;
+}
+
+export interface OwnerInviteInfo {
+  enabled: boolean;
+  ownerName: string;
+  ownerUrl: string;
+  inviteCode: string;
+  inviteFile: OwnerInviteFile;
+  updatedAt: string | null;
+}
+
+export interface AutoRegisterStatus {
+  state: 'idle' | 'pending' | 'registered';
+  ownerName: string | null;
+  ownerUrl: string | null;
+  selfBaseUrl: string | null;
+  nodeName: string | null;
+  attempts: number;
+  lastAttemptAt: string | null;
+  registeredAt: string | null;
+  lastError: string | null;
+}
+
+export interface SetupDetectedInvite {
+  ownerUrl: string;
+  ownerName: string;
+  source: 'file';
+}
+
+export interface SetupStatus {
+  setupRequired: boolean;
+  defaultNodeName: string;
+  defaultServersPath: string;
+  detectedHostIp: string;
+  port: number;
+  detectedInvite: SetupDetectedInvite | null;
+}
+
+export interface SetupCompleteResponse {
+  user: AuthUser;
+  permissions: DashboardPermissions;
+  nodeName: string;
+  serversPath: string;
+  pairingCode: string | null;
+  autoRegister: {
+    attempted: boolean;
+    registered: boolean;
+    pending: boolean;
+    ownerUrl: string | null;
+    ownerName: string | null;
+    error: string | null;
+  };
 }

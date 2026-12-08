@@ -41,12 +41,16 @@ export function shouldProxyApiPath(url: string): boolean {
     const parsed = new URL(url, 'http://localhost');
     const pathname = parsed.pathname;
     if (!pathname.startsWith('/api/')) return false;
+    if (pathname === '/api/health') return false;
+    if (pathname === '/api/setup' || pathname.startsWith('/api/setup/')) return false;
     if (pathname === '/api/auth' || pathname.startsWith('/api/auth/')) return false;
     if (pathname === '/api/nodes' || pathname.startsWith('/api/nodes/')) return false;
     return true;
   } catch {
     return (
       url.startsWith('/api/') &&
+      url !== '/api/health' &&
+      !url.startsWith('/api/setup') &&
       !url.startsWith('/api/auth/') &&
       !url.startsWith('/api/nodes')
     );

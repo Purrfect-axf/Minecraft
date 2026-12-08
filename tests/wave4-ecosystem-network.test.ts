@@ -1,18 +1,17 @@
 import { afterEach, describe, expect, test } from 'bun:test';
 import { Database } from 'bun:sqlite';
-import { EventEmitter } from 'node:events';
 import crypto from 'node:crypto';
 import fs from 'node:fs';
 import fsp from 'node:fs/promises';
 import net from 'node:net';
 import os from 'node:os';
 import path from 'node:path';
-import { PassThrough } from 'node:stream';
 import AdmZip from 'adm-zip';
 import type { Server } from 'bun';
 import { createDashboardRuntime } from '../src/server/app.ts';
 import type { DashboardConfig } from '../src/server/config.ts';
 import { DashboardDatabase } from '../src/server/db/sqlite.ts';
+import { getRadminIp } from '../src/server/lib/fs-utils.ts';
 import { readPropertiesFile } from '../src/server/lib/properties.ts';
 import { ServerPaths } from '../src/server/lib/server-paths.ts';
 import type { BackupService } from '../src/server/services/backup-service.ts';
@@ -25,19 +24,19 @@ import { ContentService } from '../src/server/services/content-service.ts';
 import { ModService } from '../src/server/services/mod-service.ts';
 import {
   NetworkService,
-  type SpawnedPlayitProcess,
   defaultCheckTcpPort,
 } from '../src/server/services/network-service.ts';
-import { NotificationBus } from '../src/server/services/notification-bus.ts';
 import type { ProcessManager } from '../src/server/services/process-manager.ts';
+import type { RconService } from '../src/server/services/rcon-service.ts';
 import type { ServerInstaller } from '../src/server/services/server-installer.ts';
+import { TelemetryService } from '../src/server/services/telemetry-service.ts';
 import {
   UpgraderConflictError,
   UpgraderService,
 } from '../src/server/services/upgrader-service.ts';
 import type { WsClientData } from '../src/server/services/ws-hub.ts';
 
-describe('Wave 4 (#5 CurseForge, #8 Client .mrpack Exporter, #9 Safe Version Upgrader, #11 Network/Playit)', () => {
+describe('Wave 4 (#5 CurseForge, #8 Client .mrpack Exporter, #9 Safe Version Upgrader, #11 Network Radmin/LAN)', () => {
   const cleanups: Array<() => Promise<void> | void> = [];
 
   afterEach(async () => {
@@ -586,7 +585,7 @@ describe('Wave 4 (#5 CurseForge, #8 Client .mrpack Exporter, #9 Safe Version Upg
     expect((await upgrader.getRollbackInfo('UpSrv')).available).toBe(false);
   });
 
-  test('NetworkService checks real TCP ports, handles missing playit.exe gracefully, persists shareConfig, and HTTP RBAC enforces 403/200 rules', async () => {
+  test('NetworkService checks real TCP ports, detects Radmin VPN IP, persists shareConfig, and HTTP RBAC enforces 403/200 rules', async () => {
     const { root, serversDir, dataDir } = await makeTempWorkspace();
     const srvDir = path.join(serversDir, 'NetSrv');
     await fsp.mkdir(path.join(srvDir, 'mods'), { recursive: true });
@@ -611,7 +610,19 @@ describe('Wave 4 (#5 CurseForge, #8 Client .mrpack Exporter, #9 Safe Version Upg
     await new Promise<void>((resolve) => tcpServer.close(() => resolve()));
     expect(await defaultCheckTcpPort(addr.port)).toBe(false);
 
-    // Unit test NetworkService missing playit.exe error
+    // Unit test getRadminIp & NetworkService status fields
+    expect(
+      getRadminIp({
+        Ethernet: [{ address: '192.168.1.10', netmask: '255.255.255.0', family: 'IPv4', mac: '00', internal: false, cidr: '' }],
+        'Radmin VPN': [{ address: '26.88.12.5', netmask: '255.0.0.0', family: 'IPv4', mac: '00', internal: false, cidr: '' }],
+      }),
+    ).toBe('26.88.12.5');
+    expect(
+      getRadminIp({
+        Ethernet: [{ address: '192.168.1.10', netmask: '255.255.255.0', family: 'IPv4', mac: '00', internal: false, cidr: '' }],
+      }),
+    ).toBeNull();
+
     const unitDb = new DashboardDatabase(path.join(dataDir, 'unit-net.sqlite'));
     cleanups.push(() => unitDb.close());
     const unitNet = new NetworkService({
@@ -622,11 +633,18 @@ describe('Wave 4 (#5 CurseForge, #8 Client .mrpack Exporter, #9 Safe Version Upg
           return { loader: 'fabric', gameVersion: '1.21.1' };
         },
       } as unknown as ServerInstaller,
-      findExecutableFn: async () => null,
-      checkExternalProcessFn: async () => null,
-      checkTcpPortFn: async () => false,
+      checkTcpPortFn: async () => true,
+      getRadminIpFn: () => '26.88.12.5',
+      getLanIpFn: () => '192.168.1.50',
     });
-    await expect(unitNet.startPlayit()).rejects.toThrow('https://playit.gg/download');
+    const unitStatus = await unitNet.getServerNetworkStatus('NetSrv');
+    expect(unitStatus.serverPort).toBe(25577);
+    expect(unitStatus.portListening).toBe(true);
+    expect(unitStatus.radminIp).toBe('26.88.12.5');
+    expect(unitStatus.radminAddress).toBe('26.88.12.5:25577');
+    expect(unitStatus.lanIp).toBe('192.168.1.50');
+    expect(unitStatus.lanAddress).toBe('192.168.1.50:25577');
+    expect(unitStatus.localAddress).toBe('127.0.0.1:25577');
 
     // Full HTTP Integration via createDashboardRuntime
     const cfKey = 'cf_private_runtime_key_xyz';
@@ -765,8 +783,6 @@ describe('Wave 4 (#5 CurseForge, #8 Client .mrpack Exporter, #9 Safe Version Upg
       for (const [method, url, body] of [
         ['POST', `${baseUrl}/api/servers/NetSrv/upgrade/execute`, { targetVersion: '1.21.4' }],
         ['POST', `${baseUrl}/api/servers/NetSrv/upgrade/rollback`, {}],
-        ['POST', `${baseUrl}/api/servers/NetSrv/network/playit/start`, {}],
-        ['POST', `${baseUrl}/api/servers/NetSrv/network/playit/stop`, {}],
         ['PUT', `${baseUrl}/api/servers/NetSrv/network/share-config`, { publicAddress: 'x' }],
       ] as const) {
         const res = await fetch(url, {
@@ -796,10 +812,21 @@ describe('Wave 4 (#5 CurseForge, #8 Client .mrpack Exporter, #9 Safe Version Upg
     expect(renamedNetJson.shareConfig.publicAddress).toBe(
       'friends.gl.joinmc.link',
     );
+
+    // Removed Playit & public-slot endpoints return 404
+    const deadSlotRes = await fetch(`${baseUrl}/api/network/public-slots`, {
+      headers: ownerHeaders,
+    });
+    expect(deadSlotRes.status).toBe(404);
+    const deadPlayitRes = await fetch(
+      `${baseUrl}/api/servers/NetSrvRenamed/network/playit/start`,
+      { method: 'POST', headers: ownerHeaders, body: '{}' },
+    );
+    expect(deadPlayitRes.status).toBe(404);
   });
 
-  test('SQLite migrates server_network_config idempotently, preserves partial updates, auto-starts/stops Playit with restart grace & exposes publicAddress on /api/servers/status-all', async () => {
-    const { root, serversDir, dataDir } = await makeTempWorkspace();
+  test('Legacy SQLite DB with playit_port_slots & Playit columns stays backward-compatible and Telemetry prioritizes custom > Radmin VPN IP', async () => {
+    const { serversDir, dataDir } = await makeTempWorkspace();
     const srvA = path.join(serversDir, 'SrvAlpha');
     const srvB = path.join(serversDir, 'SrvBeta');
     await fsp.mkdir(srvA, { recursive: true });
@@ -807,638 +834,148 @@ describe('Wave 4 (#5 CurseForge, #8 Client .mrpack Exporter, #9 Safe Version Upg
     await fsp.writeFile(path.join(srvA, 'server.properties'), 'server-port=25581\n');
     await fsp.writeFile(path.join(srvB, 'server.properties'), 'server-port=25582\n');
 
-    // 1. Pre-create legacy server_network_config schema without auto_start/auto_stop columns
-    const migDbPath = path.join(dataDir, 'legacy-net.sqlite');
+    // Pre-create legacy dashboard.sqlite WITH Playit table & columns
+    const migDbPath = path.join(dataDir, 'legacy-playit.sqlite');
     const legacySql = new Database(migDbPath);
     legacySql.exec(`
       CREATE TABLE server_network_config (
         server_name TEXT PRIMARY KEY,
         public_address TEXT NOT NULL DEFAULT '',
         welcome_note TEXT NOT NULL DEFAULT '',
+        auto_start_playit INTEGER NOT NULL DEFAULT 0,
+        auto_stop_playit INTEGER NOT NULL DEFAULT 0,
+        use_public_pool INTEGER NOT NULL DEFAULT 0,
         updated_at TEXT NOT NULL
       );
-      INSERT INTO server_network_config (server_name, public_address, welcome_note, updated_at)
-      VALUES ('SrvAlpha', 'legacy.joinmc.link', 'Welcome!', '2026-01-01T00:00:00Z');
+      CREATE TABLE playit_port_slots (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        local_port INTEGER NOT NULL UNIQUE,
+        public_address TEXT NOT NULL,
+        label TEXT NOT NULL DEFAULT '',
+        enabled INTEGER NOT NULL DEFAULT 1,
+        created_at TEXT NOT NULL,
+        updated_at TEXT NOT NULL
+      );
+      INSERT INTO server_network_config (
+        server_name, public_address, welcome_note,
+        auto_start_playit, auto_stop_playit, use_public_pool, updated_at
+      ) VALUES (
+        'SrvAlpha', 'custom.example.com:25581', 'Legacy Welcome!',
+        1, 1, 1, '2026-01-01T00:00:00Z'
+      );
+      INSERT INTO playit_port_slots (
+        local_port, public_address, label, enabled, created_at, updated_at
+      ) VALUES (
+        25565, 'legacy-slot.gl.joinmc.link', 'Legacy Slot', 1, '2026-01-01T00:00:00Z', '2026-01-01T00:00:00Z'
+      );
     `);
     legacySql.close();
 
-    // Opening DashboardDatabase runs idempotent PRAGMA table_info migration
+    // Open with DashboardDatabase -> must NOT drop old tables or break reads/writes
     const migDb = new DashboardDatabase(migDbPath);
     cleanups.push(() => migDb.close());
+
     const initialCfg = migDb.getServerNetworkConfig('SrvAlpha');
-    expect(initialCfg.publicAddress).toBe('legacy.joinmc.link');
-    expect(initialCfg.welcomeNote).toBe('Welcome!');
-    expect(initialCfg.autoStartPlayit).toBe(false);
-    expect(initialCfg.autoStopPlayit).toBe(false);
+    expect(initialCfg.publicAddress).toBe('custom.example.com:25581');
+    expect(initialCfg.welcomeNote).toBe('Legacy Welcome!');
 
-    // Partial update preserves untouched fields
-    const afterToggle = migDb.upsertServerNetworkConfig('SrvAlpha', {
-      autoStartPlayit: true,
+    // Partial update preserves untouched fields cleanly
+    const updatedAlpha = migDb.upsertServerNetworkConfig('SrvAlpha', {
+      welcomeNote: 'Updated Welcome!',
     });
-    expect(afterToggle.publicAddress).toBe('legacy.joinmc.link');
-    expect(afterToggle.welcomeNote).toBe('Welcome!');
-    expect(afterToggle.autoStartPlayit).toBe(true);
-    expect(afterToggle.autoStopPlayit).toBe(false);
+    expect(updatedAlpha.publicAddress).toBe('custom.example.com:25581');
+    expect(updatedAlpha.welcomeNote).toBe('Updated Welcome!');
 
-    const afterAddress = migDb.upsertServerNetworkConfig('SrvAlpha', {
-      publicAddress: 'updated.joinmc.link',
+    // Inserting a brand-new server row succeeds even with legacy NOT NULL DEFAULT 0 columns
+    const createdBeta = migDb.upsertServerNetworkConfig('SrvBeta', {
+      welcomeNote: 'Join via Radmin!',
     });
-    expect(afterAddress.autoStartPlayit).toBe(true);
-    expect(afterAddress.publicAddress).toBe('updated.joinmc.link');
-    expect(migDb.getAllServerNetworkConfigs().get('SrvAlpha')?.publicAddress).toBe(
-      'updated.joinmc.link',
-    );
+    expect(createdBeta.publicAddress).toBe('');
+    expect(createdBeta.welcomeNote).toBe('Join via Radmin!');
 
-    // 2. Unit-test Playit Auto-Start / Auto-Stop lifecycle edge cases
-    const makeFakeChild = (pid = 88100): SpawnedPlayitProcess & { stdout: PassThrough } => {
-      const emitter = new EventEmitter();
-      const stdout = new PassThrough();
-      const stderr = new PassThrough();
-      const proc: SpawnedPlayitProcess & { stdout: PassThrough } = Object.assign(emitter, {
-        pid,
-        killed: false,
-        exitCode: null as number | null,
-        stdout,
-        stderr,
-        unref() {},
-        kill() {
-          proc.killed = true;
-          proc.exitCode = 0;
-          emitter.emit('exit', 0);
-          return true;
-        },
-      });
-      return proc;
+    // Verify legacy playit_port_slots table & row were never dropped
+    const verifyLegacy = new Database(migDbPath, { readonly: true });
+    const legacySlotCount = verifyLegacy
+      .prepare('SELECT COUNT(*) AS cnt FROM playit_port_slots')
+      .get() as { cnt: number };
+    verifyLegacy.close();
+    expect(legacySlotCount.cnt).toBe(1);
+
+    // TelemetryService resolves publicAddress: custom > Radmin VPN > null (when no PUBLIC_HOST)
+    const fakeProcessMgr = {
+      isAliveCached: () => false,
+      getLifecycleState: () => 'offline',
+      getCachedUptime: () => '0 ชั่วโมง 0 นาที',
+      getAutoRestartCount: () => 0,
+    } as unknown as ProcessManager;
+    const fakeRcon = {
+      isTpsSupported: () => false,
+      getOnlinePlayersInfo: async () => null,
+    } as unknown as RconService;
+    const fakeSi = {
+      currentLoad: async () => ({ currentLoad: 10 }),
+      fsSize: async () => [],
     };
 
-    const bus = new NotificationBus(30);
-    let exeAvailable = false;
-    let externalPid: number | null = null;
-    let spawnCount = 0;
-    let activeServersFlag = false;
-    let statusChangedCount = 0;
-    let lastFakeChild: (SpawnedPlayitProcess & { stdout: PassThrough }) | null = null;
-
-    const unitNet = new NetworkService({
+    const telemetryWithRadmin = new TelemetryService({
       serverPaths: new ServerPaths(serversDir),
+      processManager: fakeProcessMgr,
+      rconService: fakeRcon,
       db: migDb,
-      serverInstaller: {
-        async getServerMeta() {
-          return { loader: 'fabric', gameVersion: '1.21.1' };
-        },
-      } as unknown as ServerInstaller,
-      notificationBus: bus,
-      onStatusChanged: () => {
-        statusChangedCount++;
-      },
-      autoStopGraceMs: 40,
-      findExecutableFn: async () => (exeAvailable ? 'C:\\fake\\playit.exe' : null),
-      checkExternalProcessFn: async () => externalPid,
-      checkTcpPortFn: async () => false,
-      spawnPlayitFn: () => {
-        spawnCount++;
-        lastFakeChild = makeFakeChild(88100 + spawnCount);
-        return lastFakeChild;
-      },
+      systemInfo: fakeSi,
+      publicHost: '',
+      getRadminIpFn: () => '26.42.10.9',
+      sampleIntervalMs: 0,
     });
-    cleanups.push(() => unitNet.shutdown());
+    cleanups.push(() => telemetryWithRadmin.shutdown());
 
-    // 2a. autoStartPlayit=false -> does not spawn
-    await unitNet.handleServerLifecycleChange('SrvBeta', 'starting', () => true);
-    expect(spawnCount).toBe(0);
+    await telemetryWithRadmin.collectSample();
+    const summariesRadmin = telemetryWithRadmin.getCachedSummaries();
+    const alphaRadmin = summariesRadmin.find((s) => s.name === 'SrvAlpha')!;
+    const betaRadmin = summariesRadmin.find((s) => s.name === 'SrvBeta')!;
+    expect(alphaRadmin.publicAddress).toBe('custom.example.com:25581');
+    expect(betaRadmin.publicAddress).toBe('26.42.10.9:25582');
+    expect('playitRunning' in alphaRadmin).toBe(false);
+    expect('autoStartPlayit' in alphaRadmin).toBe(false);
 
-    // 2b. autoStartPlayit=true with missing playit.exe -> never throws, pushes warning notification
-    await unitNet.handleServerLifecycleChange('SrvAlpha', 'starting', () => true);
-    expect(spawnCount).toBe(0);
-    expect(bus.list()[0]?.type).toBe('warning');
-
-    // 2c. autoStartPlayit=true with playit.exe present -> spawns Playit once, emits domain via stdout
-    exeAvailable = true;
-    await unitNet.saveShareConfig('SrvAlpha', { autoStartPlayit: true, autoStopPlayit: true });
-    await unitNet.handleServerLifecycleChange('SrvAlpha', 'starting', () => true);
-    expect(spawnCount).toBe(1);
-    expect(unitNet.getCachedPlayitSummary().running).toBe(true);
-    expect(bus.list()[0]?.type).toBe('info');
-
-    // Emit Playit tunnel domain line
-    lastFakeChild!.stdout.write('tunnel address: dynamic-srv.gl.joinmc.link\n');
-    await new Promise((r) => setTimeout(r, 15));
-    expect(unitNet.getCachedPlayitSummary()).toEqual({
-      running: true,
-      domain: 'dynamic-srv.gl.joinmc.link',
-    });
-    expect(statusChangedCount).toBeGreaterThan(0);
-
-    // 2d. autoStopPlayit does NOT stop when another server is still active
-    activeServersFlag = true;
-    await unitNet.handleServerLifecycleChange('SrvAlpha', 'stopped', () => activeServersFlag);
-    await new Promise((r) => setTimeout(r, 70));
-    expect(unitNet.getCachedPlayitSummary().running).toBe(true);
-
-    // 2e. autoStopPlayit cancels if 'starting' arrives inside grace window (Restart protection)
-    activeServersFlag = false;
-    await unitNet.handleServerLifecycleChange('SrvAlpha', 'stopped', () => activeServersFlag);
-    await new Promise((r) => setTimeout(r, 15));
-    activeServersFlag = true;
-    await unitNet.handleServerLifecycleChange('SrvAlpha', 'starting', () => activeServersFlag);
-    await new Promise((r) => setTimeout(r, 60));
-    expect(unitNet.getCachedPlayitSummary().running).toBe(true);
-
-    // 2f. autoStopPlayit stops when no server is active and managedByDashboard=true
-    activeServersFlag = false;
-    await unitNet.handleServerLifecycleChange('SrvAlpha', 'stopped', () => activeServersFlag);
-    await new Promise((r) => setTimeout(r, 80));
-    expect(unitNet.getCachedPlayitSummary().running).toBe(false);
-    expect(bus.list()[0]?.title).toContain('ปิด Playit.gg อัตโนมัติ');
-
-    // 2g. Does NOT kill external user-launched Playit process (managedByDashboard = false)
-    let extSpawnCount = 0;
-    const extNet = new NetworkService({
+    // Without Radmin VPN and without custom publicAddress -> falls back to null (uses LAN ipPort)
+    const telemetryNoRadmin = new TelemetryService({
       serverPaths: new ServerPaths(serversDir),
+      processManager: fakeProcessMgr,
+      rconService: fakeRcon,
       db: migDb,
-      serverInstaller: {
-        async getServerMeta() {
-          return { loader: 'fabric', gameVersion: '1.21.1' };
-        },
-      } as unknown as ServerInstaller,
-      notificationBus: bus,
-      autoStopGraceMs: 40,
-      findExecutableFn: async () => 'C:\\fake\\playit.exe',
-      checkExternalProcessFn: async () => 4242,
-      checkTcpPortFn: async () => false,
-      spawnPlayitFn: () => {
-        extSpawnCount++;
-        return makeFakeChild(88200);
-      },
+      systemInfo: fakeSi,
+      publicHost: '',
+      getRadminIpFn: () => null,
+      sampleIntervalMs: 0,
     });
-    cleanups.push(() => extNet.shutdown());
-    const extStatus = await extNet.getPlayitStatus();
-    expect(extStatus.running).toBe(true);
-    expect(extStatus.managedByDashboard).toBe(false);
-    expect(extNet.getCachedPlayitSummary().running).toBe(true);
-    await extNet.handleServerLifecycleChange('SrvAlpha', 'stopped', () => false);
-    await new Promise((r) => setTimeout(r, 70));
-    expect(extNet.getCachedPlayitSummary().running).toBe(true);
-    expect(extSpawnCount).toBe(0);
+    cleanups.push(() => telemetryNoRadmin.shutdown());
 
-    // 3. HTTP /api/servers/status-all returns publicAddress priority (saved > playit domain > null), playitRunning, autoStartPlayit
-    let rtFakeChild: (SpawnedPlayitProcess & { stdout: PassThrough }) | null = null;
-    const rt = createDashboardRuntime(
-      {
-        port: 0,
-        host: '127.0.0.1',
-        password: 'net-status-password',
-        serversPath: serversDir,
-        dataDir: path.join(root, 'rt-data'),
-        distDir: path.join(root, 'empty-dist'),
-        discordWebhookUrl: '',
-        curseforgeApiKey: '',
-        publicHost: '',
-        allowedOrigins: [],
-        maxUploadMb: 50,
-        maxUploadBytes: 50 * 1024 * 1024,
-      },
-      {
-        sampleIntervalMs: 0,
-        externalScanIntervalMs: 0,
-        schedulerTickIntervalMs: 0,
-        playitAutoStopGraceMs: 40,
-        playitFindExecutableFn: async () => 'C:\\fake\\playit.exe',
-        playitCheckExternalProcessFn: async () => null,
-        playitSpawnFn: () => {
-          rtFakeChild = makeFakeChild(99200);
-          return rtFakeChild;
-        },
-      },
-    );
-    const httpSrv: Server<WsClientData> = Bun.serve<WsClientData>({
-      hostname: '127.0.0.1',
-      port: 0,
-      fetch(req, srv) {
-        return rt.handleFetch(req, srv);
-      },
-      websocket: rt.websocket,
-    });
-    cleanups.push(() => {
-      rt.shutdown();
-      httpSrv.stop(true);
-    });
+    await telemetryNoRadmin.collectSample();
+    const betaNoRadmin = telemetryNoRadmin
+      .getCachedSummaries()
+      .find((s) => s.name === 'SrvBeta')!;
+    expect(betaNoRadmin.publicAddress).toBeNull();
+    expect(betaNoRadmin.ipPort).toContain(':25582');
 
-    const base = `http://127.0.0.1:${httpSrv.port}`;
-    const loginRes = await fetch(`${base}/api/auth/login`, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ password: 'net-status-password' }),
-    });
-    const cookie = (loginRes.headers.get('set-cookie') || '').match(
-      /dashboard_session=([^;]+)/,
-    )![1];
-    const authHeaders = {
-      Cookie: `dashboard_session=${cookie}`,
-      'Content-Type': 'application/json',
-    };
-
-    // Before starting Playit: publicAddress=null, playitRunning=false, autoStartPlayit=false
-    const statusAll0 = (await (
-      await fetch(`${base}/api/servers/status-all`, { headers: authHeaders })
-    ).json()) as {
-      statuses: Array<{
-        name: string;
-        publicAddress?: string | null;
-        playitRunning?: boolean;
-        autoStartPlayit?: boolean;
-      }>;
-    };
-    const alphaSummary0 = statusAll0.statuses.find((s) => s.name === 'SrvAlpha')!;
-    expect(alphaSummary0.publicAddress).toBeNull();
-    expect(alphaSummary0.playitRunning).toBe(false);
-    expect(alphaSummary0.autoStartPlayit).toBe(false);
-
-    // Enable autoStartPlayit partially via PUT /share-config
-    const toggleRes = await fetch(
-      `${base}/api/servers/SrvAlpha/network/share-config`,
-      {
-        method: 'PUT',
-        headers: authHeaders,
-        body: JSON.stringify({ autoStartPlayit: true, autoStopPlayit: true }),
-      },
-    );
-    expect(toggleRes.status).toBe(200);
-    const toggleJson = (await toggleRes.json()) as {
-      shareConfig: { autoStartPlayit: boolean; autoStopPlayit: boolean };
-    };
-    expect(toggleJson.shareConfig.autoStartPlayit).toBe(true);
-    expect(toggleJson.shareConfig.autoStopPlayit).toBe(true);
-
-    // Start Playit & emit live domain
-    const startPlayitRes = await fetch(
-      `${base}/api/servers/SrvAlpha/network/playit/start`,
-      { method: 'POST', headers: authHeaders, body: '{}' },
-    );
-    expect(startPlayitRes.status).toBe(200);
-    rtFakeChild!.stdout.write('tunnel: auto-domain.gl.joinmc.link\n');
-    await new Promise((r) => setTimeout(r, 20));
-    await rt.services.telemetryService.collectSample();
-
-    const statusAll1 = (await (
-      await fetch(`${base}/api/servers/status-all`, { headers: authHeaders })
-    ).json()) as {
-      statuses: Array<{
-        name: string;
-        ipPort: string;
-        publicAddress?: string | null;
-        playitRunning?: boolean;
-        autoStartPlayit?: boolean;
-      }>;
-    };
-    const alphaSummary1 = statusAll1.statuses.find((s) => s.name === 'SrvAlpha')!;
-    expect(alphaSummary1.publicAddress).toBe('auto-domain.gl.joinmc.link');
-    expect(alphaSummary1.playitRunning).toBe(true);
-    expect(alphaSummary1.autoStartPlayit).toBe(true);
-    expect(alphaSummary1.ipPort).toContain(':25581');
-
-    // Explicit saved publicAddress takes priority over live Playit domain (and preserves autoStartPlayit)
-    await fetch(`${base}/api/servers/SrvAlpha/network/share-config`, {
-      method: 'PUT',
-      headers: authHeaders,
-      body: JSON.stringify({ publicAddress: 'play.custom-domain.net' }),
-    });
-    await rt.services.telemetryService.collectSample();
-    const statusAll2 = (await (
-      await fetch(`${base}/api/servers/status-all`, { headers: authHeaders })
-    ).json()) as {
-      statuses: Array<{
-        name: string;
-        publicAddress?: string | null;
-        autoStartPlayit?: boolean;
-      }>;
-    };
-    const alphaSummary2 = statusAll2.statuses.find((s) => s.name === 'SrvAlpha')!;
-    expect(alphaSummary2.publicAddress).toBe('play.custom-domain.net');
-    expect(alphaSummary2.autoStartPlayit).toBe(true);
-  });
-
-  test('Playit Public Port Pool: CRUD, 409 duplicate port, RBAC 403/200, prepareServerForStart auto-slot assignment, and /api/servers/status-all slot priority', async () => {
-    const { root, serversDir, dataDir } = await makeTempWorkspace();
-    const srv1 = path.join(serversDir, 'PoolSrv1');
-    const srv2 = path.join(serversDir, 'PoolSrv2');
-    const srv3 = path.join(serversDir, 'PoolSrv3');
-    await Promise.all([
-      fsp.mkdir(srv1, { recursive: true }),
-      fsp.mkdir(srv2, { recursive: true }),
-      fsp.mkdir(srv3, { recursive: true }),
-    ]);
-    await Promise.all([
-      fsp.writeFile(path.join(srv1, 'server.properties'), 'server-port=25580\n'),
-      fsp.writeFile(path.join(srv2, 'server.properties'), 'server-port=25565\n'),
-      fsp.writeFile(path.join(srv3, 'server.properties'), 'server-port=25590\n'),
-    ]);
-
-    // 1. Unit tests for prepareServerForStart & slot usage & usePublicPool auto-start Playit
-    const poolDb = new DashboardDatabase(path.join(dataDir, 'pool-unit.sqlite'));
-    cleanups.push(() => poolDb.close());
-    const bus = new NotificationBus(30);
-    let spawnedPlayit = 0;
-
-    const makeFakeChild = (pid = 77700): SpawnedPlayitProcess => {
-      const emitter = new EventEmitter();
-      const proc: SpawnedPlayitProcess = Object.assign(emitter, {
-        pid,
-        killed: false,
-        exitCode: null as number | null,
-        stdout: new PassThrough(),
-        stderr: new PassThrough(),
-        unref() {},
-        kill() {
-          proc.killed = true;
-          proc.exitCode = 0;
-          emitter.emit('exit', 0);
-          return true;
-        },
-      });
-      return proc;
-    };
-
-    const netSvc = new NetworkService({
+    // When PUBLIC_HOST env is set, Radmin auto-fallback yields to PUBLIC_HOST on ipPort
+    const telemetryWithEnv = new TelemetryService({
       serverPaths: new ServerPaths(serversDir),
-      db: poolDb,
-      serverInstaller: {
-        async getServerMeta() {
-          return { loader: 'paper', gameVersion: '1.21.4' };
-        },
-      } as unknown as ServerInstaller,
-      notificationBus: bus,
-      findExecutableFn: async () => 'C:\\fake\\playit.exe',
-      checkExternalProcessFn: async () => null,
-      checkTcpPortFn: async () => false,
-      spawnPlayitFn: () => {
-        spawnedPlayit++;
-        return makeFakeChild(77700 + spawnedPlayit);
-      },
+      processManager: fakeProcessMgr,
+      rconService: fakeRcon,
+      db: migDb,
+      systemInfo: fakeSi,
+      publicHost: 'env.myserver.net',
+      getRadminIpFn: () => '26.42.10.9',
+      sampleIntervalMs: 0,
     });
-    cleanups.push(() => netSvc.shutdown());
+    cleanups.push(() => telemetryWithEnv.shutdown());
 
-    const slot1 = netSvc.createPublicSlot({
-      localPort: 25565,
-      publicAddress: 'slot1.gl.joinmc.link',
-      label: 'Channel 1',
-      enabled: true,
-    });
-    const slot2 = netSvc.createPublicSlot({
-      localPort: 25566,
-      publicAddress: 'slot2.gl.joinmc.link',
-      label: 'Channel 2',
-      enabled: true,
-    });
-    netSvc.createPublicSlot({
-      localPort: 25567,
-      publicAddress: 'disabled.gl.joinmc.link',
-      label: 'Disabled',
-      enabled: false,
-    });
-
-    // Duplicate port rejected with 409
-    expect(() =>
-      netSvc.createPublicSlot({
-        localPort: 25565,
-        publicAddress: 'dup.gl.joinmc.link',
-      }),
-    ).toThrow(/พอร์ตนี้มีอยู่ในรายการช่อง Public แล้ว/);
-
-    // 1a. usePublicPool=false -> leaves port unchanged (25580)
-    const noopRes = await netSvc.prepareServerForStart('PoolSrv1', []);
-    expect(noopRes.changedPort).toBe(false);
-    expect((await readPropertiesFile(path.join(srv1, 'server.properties')))['server-port']).toBe('25580');
-
-    // 1b. Enable usePublicPool on PoolSrv1 -> 25580 not in pool -> assigns slot1 (25565)
-    await netSvc.saveShareConfig('PoolSrv1', { usePublicPool: true });
-    const assign1 = await netSvc.prepareServerForStart('PoolSrv1', []);
-    expect(assign1.changedPort).toBe(true);
-    expect(assign1.assignedPort).toBe(25565);
-    expect((await readPropertiesFile(path.join(srv1, 'server.properties')))['server-port']).toBe('25565');
-    expect(bus.list()[0]?.title).toContain('จองช่อง Public อัตโนมัติ');
-
-    // 1c. PoolSrv2 already has 25565, if PoolSrv1 is NOT active -> keeps 25565
-    await netSvc.saveShareConfig('PoolSrv2', { usePublicPool: true });
-    const keep2 = await netSvc.prepareServerForStart('PoolSrv2', []);
-    expect(keep2.changedPort).toBe(false);
-    expect(keep2.assignedPort).toBe(25565);
-
-    // 1d. PoolSrv1 IS active on 25565 -> PoolSrv2 switches to free slot2 (25566)
-    const assign2 = await netSvc.prepareServerForStart('PoolSrv2', ['PoolSrv1']);
-    expect(assign2.changedPort).toBe(true);
-    expect(assign2.assignedPort).toBe(25566);
-    expect((await readPropertiesFile(path.join(srv2, 'server.properties')))['server-port']).toBe('25566');
-
-    // 1e. Both enabled slots occupied by PoolSrv1 & PoolSrv2 -> PoolSrv3 keeps 25590, warns without throwing
-    await netSvc.saveShareConfig('PoolSrv3', { usePublicPool: true });
-    const fullRes = await netSvc.prepareServerForStart('PoolSrv3', ['PoolSrv1', 'PoolSrv2']);
-    expect(fullRes.changedPort).toBe(false);
-    expect((await readPropertiesFile(path.join(srv3, 'server.properties')))['server-port']).toBe('25590');
-    expect(bus.list()[0]?.type).toBe('warning');
-    expect(bus.list()[0]?.title).toContain('เต็มทุกช่อง');
-
-    // 1f. listPublicSlotsWithUsage maps active servers cleanly
-    const usageSlots = await netSvc.listPublicSlotsWithUsage(['PoolSrv1', 'PoolSrv2']);
-    expect(usageSlots.find((s) => s.id === slot1.id)?.inUseBy).toBe('PoolSrv1');
-    expect(usageSlots.find((s) => s.id === slot2.id)?.inUseBy).toBe('PoolSrv2');
-
-    // 1g. usePublicPool=true triggers auto-start Playit on 'starting' even when autoStartPlayit=false
-    expect(poolDb.getServerNetworkConfig('PoolSrv1').autoStartPlayit).toBe(false);
-    await netSvc.handleServerLifecycleChange('PoolSrv1', 'starting', () => true);
-    expect(spawnedPlayit).toBe(1);
-    expect(netSvc.getCachedPlayitSummary().running).toBe(true);
-
-    // 2. HTTP Integration: CRUD routes, RBAC 403/200, 409 duplicate port, and /api/servers/status-all priority
-    const rt = createDashboardRuntime(
-      {
-        port: 0,
-        host: '127.0.0.1',
-        password: 'owner-pool-password',
-        serversPath: serversDir,
-        dataDir: path.join(root, 'http-pool-data'),
-        distDir: path.join(root, 'empty-dist'),
-        discordWebhookUrl: '',
-        curseforgeApiKey: '',
-        publicHost: '',
-        allowedOrigins: [],
-        maxUploadMb: 50,
-        maxUploadBytes: 50 * 1024 * 1024,
-      },
-      {
-        sampleIntervalMs: 0,
-        externalScanIntervalMs: 0,
-        schedulerTickIntervalMs: 0,
-        playitFindExecutableFn: async () => 'C:\\fake\\playit.exe',
-        playitCheckExternalProcessFn: async () => null,
-        playitSpawnFn: () => makeFakeChild(95000),
-      },
-    );
-    const httpSrv: Server<WsClientData> = Bun.serve<WsClientData>({
-      hostname: '127.0.0.1',
-      port: 0,
-      fetch(req, srv) {
-        return rt.handleFetch(req, srv);
-      },
-      websocket: rt.websocket,
-    });
-    cleanups.push(() => {
-      rt.shutdown();
-      httpSrv.stop(true);
-    });
-
-    const base = `http://127.0.0.1:${httpSrv.port}`;
-    const loginAs = async (username: string | undefined, password: string) => {
-      const res = await fetch(`${base}/api/auth/login`, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify(username ? { username, password } : { password }),
-      });
-      const cookie = (res.headers.get('set-cookie') || '').match(
-        /dashboard_session=([^;]+)/,
-      )![1];
-      return {
-        Cookie: `dashboard_session=${cookie}`,
-        'Content-Type': 'application/json',
-      };
-    };
-
-    const ownerH = await loginAs(undefined, 'owner-pool-password');
-    await fetch(`${base}/api/users`, {
-      method: 'POST',
-      headers: ownerH,
-      body: JSON.stringify({
-        username: 'poolviewer',
-        password: 'poolviewer-password-1',
-        role: 'viewer',
-      }),
-    });
-    const viewerH = await loginAs('poolviewer', 'poolviewer-password-1');
-
-    // Viewer gets 403 on mutations, 200 on GET
-    expect(
-      (await fetch(`${base}/api/network/public-slots`, { headers: viewerH })).status,
-    ).toBe(200);
-    expect(
-      (
-        await fetch(`${base}/api/network/public-slots`, {
-          method: 'POST',
-          headers: viewerH,
-          body: JSON.stringify({ localPort: 25565, publicAddress: 'x.gl.joinmc.link' }),
-        })
-      ).status,
-    ).toBe(403);
-
-    // Owner creates slot for 25565 (PoolSrv1) & 25566 (PoolSrv2)
-    const create1 = await fetch(`${base}/api/network/public-slots`, {
-      method: 'POST',
-      headers: ownerH,
-      body: JSON.stringify({
-        localPort: 25565,
-        publicAddress: 'pool-one.gl.joinmc.link',
-        label: 'ช่อง 1',
-      }),
-    });
-    expect(create1.status).toBe(200);
-    const created1 = (await create1.json()) as { slot: { id: number } };
-
-    // Duplicate port 409
-    const dupRes = await fetch(`${base}/api/network/public-slots`, {
-      method: 'POST',
-      headers: ownerH,
-      body: JSON.stringify({
-        localPort: 25565,
-        publicAddress: 'dup.gl.joinmc.link',
-      }),
-    });
-    expect(dupRes.status).toBe(409);
-
-    const create2 = await fetch(`${base}/api/network/public-slots`, {
-      method: 'POST',
-      headers: ownerH,
-      body: JSON.stringify({
-        localPort: 25566,
-        publicAddress: 'pool-two.gl.joinmc.link',
-        label: 'ช่อง 2',
-      }),
-    });
-    expect(create2.status).toBe(200);
-    const created2 = (await create2.json()) as { slot: { id: number } };
-
-    // GET lists sorted by localPort ASC
-    const listJson = (await (
-      await fetch(`${base}/api/network/public-slots`, { headers: ownerH })
-    ).json()) as { slots: Array<{ id: number; localPort: number; publicAddress: string }> };
-    expect(listJson.slots.map((s) => s.localPort)).toEqual([25565, 25566]);
-
-    // Check /api/servers/status-all picks matching enabled slot by server-port automatically
-    await rt.services.telemetryService.collectSample();
-    const statusRes1 = (await (
-      await fetch(`${base}/api/servers/status-all`, { headers: ownerH })
-    ).json()) as {
-      statuses: Array<{ name: string; port: string; publicAddress?: string | null }>;
-    };
-    expect(statusRes1.statuses.find((s) => s.name === 'PoolSrv1')?.publicAddress).toBe(
-      'pool-one.gl.joinmc.link',
-    );
-    expect(statusRes1.statuses.find((s) => s.name === 'PoolSrv2')?.publicAddress).toBe(
-      'pool-two.gl.joinmc.link',
-    );
-    expect(statusRes1.statuses.find((s) => s.name === 'PoolSrv3')?.publicAddress).toBeNull();
-
-    // Explicit shareConfig.publicAddress overrides matching slot
-    await fetch(`${base}/api/servers/PoolSrv1/network/share-config`, {
-      method: 'PUT',
-      headers: ownerH,
-      body: JSON.stringify({ publicAddress: 'vip-override.example.com', usePublicPool: true }),
-    });
-    const statusRes2 = (await (
-      await fetch(`${base}/api/servers/status-all`, { headers: ownerH })
-    ).json()) as {
-      statuses: Array<{ name: string; publicAddress?: string | null }>;
-    };
-    expect(statusRes2.statuses.find((s) => s.name === 'PoolSrv1')?.publicAddress).toBe(
-      'vip-override.example.com',
-    );
-
-    // Update (disable) slot2 & verify Viewer 403 on update/delete while Owner 200
-    expect(
-      (
-        await fetch(`${base}/api/network/public-slots/${created2.slot.id}`, {
-          method: 'PUT',
-          headers: viewerH,
-          body: JSON.stringify({ enabled: false }),
-        })
-      ).status,
-    ).toBe(403);
-    expect(
-      (
-        await fetch(`${base}/api/network/public-slots/${created2.slot.id}`, {
-          method: 'PUT',
-          headers: ownerH,
-          body: JSON.stringify({ enabled: false, label: 'Paused' }),
-        })
-      ).status,
-    ).toBe(200);
-    const statusRes3 = (await (
-      await fetch(`${base}/api/servers/status-all`, { headers: ownerH })
-    ).json()) as {
-      statuses: Array<{ name: string; publicAddress?: string | null }>;
-    };
-    expect(statusRes3.statuses.find((s) => s.name === 'PoolSrv2')?.publicAddress).toBeNull();
-
-    // Delete slot1 & verify removed
-    expect(
-      (
-        await fetch(`${base}/api/network/public-slots/${created1.slot.id}`, {
-          method: 'DELETE',
-          headers: ownerH,
-        })
-      ).status,
-    ).toBe(200);
-    const listAfterDel = (await (
-      await fetch(`${base}/api/network/public-slots`, { headers: ownerH })
-    ).json()) as { slots: Array<{ id: number }> };
-    expect(listAfterDel.slots.map((s) => s.id)).toEqual([created2.slot.id]);
+    await telemetryWithEnv.collectSample();
+    const betaEnv = telemetryWithEnv
+      .getCachedSummaries()
+      .find((s) => s.name === 'SrvBeta')!;
+    expect(betaEnv.publicAddress).toBeNull();
+    expect(betaEnv.ipPort).toBe('env.myserver.net:25582');
   });
 });

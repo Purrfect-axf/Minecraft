@@ -1,12 +1,26 @@
 import crypto from 'node:crypto';
+import { encodeInviteCode } from '../../shared/pairing.ts';
 import type {
+  AutoRegisterStatus,
   LocalNodeTokenStatus,
+  OwnerInviteInfo,
   RemoteNodeSummary,
 } from '../../shared/types.ts';
 import type { DashboardDatabase } from '../db/sqlite.ts';
+import type { NotificationBus } from './notification-bus.ts';
+import type { WsHub } from './ws-hub.ts';
 
 const LOCAL_TOKEN_HASH_KEY = 'remote_node_token_hash';
 const LOCAL_TOKEN_ENABLED_KEY = 'remote_node_token_enabled';
+const LOCAL_NODE_MACHINE_ID_KEY = 'local_node_machine_id';
+const OWNER_INVITE_SECRET_KEY = 'owner_invite_secret';
+const OWNER_INVITE_ENABLED_KEY = 'owner_invite_enabled';
+const REMOTE_NODE_MACHINE_MAP_KEY = 'remote_node_machine_map';
+const PENDING_OWNER_REGISTER_KEY = 'pending_owner_register';
+
+const AUTO_REGISTER_WINDOW_MS = 5 * 60 * 1000;
+const AUTO_REGISTER_MAX_ATTEMPTS_PER_IP = 10;
+const DEFAULT_AUTO_REGISTER_RETRY_MS = 15_000;
 
 const PROBE_TIMEOUT_MS = 2500;
 const NORMAL_PROXY_TIMEOUT_MS = 30_000;
@@ -58,23 +72,67 @@ function makeError(message: string, status = 400): Error {
   return err;
 }
 
+interface PendingOwnerRegisterRecord {
+  state: 'pending' | 'registered';
+  ownerName: string | null;
+  ownerUrl: string;
+  selfBaseUrl: string;
+  nodeName: string;
+  machineId: string;
+  inviteToken?: string;
+  nodeToken?: string;
+  attempts: number;
+  lastAttemptAt: string | null;
+  registeredAt: string | null;
+  lastError: string | null;
+}
+
 export class NodeProxyService {
   private readonly db: DashboardDatabase;
   private readonly remoteNodeTokenEnv: string;
   private readonly fetchImpl: typeof fetch;
+  private readonly wsHub?: WsHub;
+  private readonly notificationBus?: NotificationBus;
+  private readonly autoRegisterRetryMs: number;
+  private readonly nowFn: () => number;
+  private readonly registerAttemptsByIp = new Map<string, number[]>();
+  private autoRegisterTimer: ReturnType<typeof setTimeout> | null = null;
+  private autoRegisterInFlight = false;
+  private closed = false;
 
   constructor({
     db,
     remoteNodeTokenEnv = '',
     fetchFn = globalThis.fetch,
+    wsHub,
+    notificationBus,
+    autoRegisterRetryMs = DEFAULT_AUTO_REGISTER_RETRY_MS,
+    nowFn = () => Date.now(),
   }: {
     db: DashboardDatabase;
     remoteNodeTokenEnv?: string;
     fetchFn?: typeof fetch;
+    wsHub?: WsHub;
+    notificationBus?: NotificationBus;
+    autoRegisterRetryMs?: number;
+    nowFn?: () => number;
   }) {
     this.db = db;
     this.remoteNodeTokenEnv = String(remoteNodeTokenEnv || '').trim();
     this.fetchImpl = fetchFn;
+    this.wsHub = wsHub;
+    this.notificationBus = notificationBus;
+    this.autoRegisterRetryMs = autoRegisterRetryMs;
+    this.nowFn = nowFn;
+    this.resumePendingAutoRegisterIfNeeded();
+  }
+
+  shutdown(): void {
+    this.closed = true;
+    if (this.autoRegisterTimer) {
+      clearTimeout(this.autoRegisterTimer);
+      this.autoRegisterTimer = null;
+    }
   }
 
   getLocalTokenStatus(): LocalNodeTokenStatus {
@@ -464,5 +522,441 @@ export class NodeProxyService {
       ws: upstreamWs,
       nodeName: node.name,
     };
+  }
+
+  private ensureOwnerInviteSecret(): {
+    secret: string;
+    enabled: boolean;
+    updatedAt: string | null;
+  } {
+    let secretEntry = this.db.getAppSetting(OWNER_INVITE_SECRET_KEY);
+    if (!secretEntry || secretEntry.value.length < 16) {
+      const fresh = crypto.randomBytes(32).toString('base64url');
+      this.db.setAppSetting(OWNER_INVITE_SECRET_KEY, fresh);
+      secretEntry = this.db.getAppSetting(OWNER_INVITE_SECRET_KEY);
+    }
+
+    let enabledEntry = this.db.getAppSetting(OWNER_INVITE_ENABLED_KEY);
+    if (!enabledEntry) {
+      this.db.setAppSetting(OWNER_INVITE_ENABLED_KEY, '1');
+      enabledEntry = this.db.getAppSetting(OWNER_INVITE_ENABLED_KEY);
+    }
+
+    return {
+      secret: secretEntry?.value || '',
+      enabled: enabledEntry?.value !== '0',
+      updatedAt: secretEntry?.updatedAt ?? enabledEntry?.updatedAt ?? null,
+    };
+  }
+
+  getOwnerInviteInfo({
+    ownerName,
+    ownerUrl,
+  }: {
+    ownerName: string;
+    ownerUrl: string;
+  }): OwnerInviteInfo {
+    const cleanName = String(ownerName || '').trim() || 'Owner';
+    const cleanUrl = this.validateBaseUrl(ownerUrl);
+    const { secret, enabled, updatedAt } = this.ensureOwnerInviteSecret();
+    const inviteFile = {
+      version: 1 as const,
+      ownerName: cleanName,
+      ownerUrl: cleanUrl,
+      inviteToken: secret,
+    };
+    return {
+      enabled,
+      ownerName: cleanName,
+      ownerUrl: cleanUrl,
+      inviteCode: encodeInviteCode(inviteFile),
+      inviteFile,
+      updatedAt,
+    };
+  }
+
+  rotateOwnerInvite({
+    ownerName,
+    ownerUrl,
+  }: {
+    ownerName: string;
+    ownerUrl: string;
+  }): OwnerInviteInfo {
+    const fresh = crypto.randomBytes(32).toString('base64url');
+    this.db.setAppSetting(OWNER_INVITE_SECRET_KEY, fresh);
+    if (!this.db.getAppSetting(OWNER_INVITE_ENABLED_KEY)) {
+      this.db.setAppSetting(OWNER_INVITE_ENABLED_KEY, '1');
+    }
+    return this.getOwnerInviteInfo({ ownerName, ownerUrl });
+  }
+
+  setOwnerInviteEnabled(
+    enabled: boolean,
+    { ownerName, ownerUrl }: { ownerName: string; ownerUrl: string },
+  ): OwnerInviteInfo {
+    this.ensureOwnerInviteSecret();
+    this.db.setAppSetting(OWNER_INVITE_ENABLED_KEY, enabled ? '1' : '0');
+    return this.getOwnerInviteInfo({ ownerName, ownerUrl });
+  }
+
+  private checkAutoRegisterRateLimit(clientIp: string): void {
+    const now = this.nowFn();
+    const key = String(clientIp || 'unknown');
+    const prev = this.registerAttemptsByIp.get(key) || [];
+    const recent = prev.filter((ts) => now - ts < AUTO_REGISTER_WINDOW_MS);
+    if (recent.length >= AUTO_REGISTER_MAX_ATTEMPTS_PER_IP) {
+      this.registerAttemptsByIp.set(key, recent);
+      throw makeError(
+        'คำขอลงทะเบียนอัตโนมัติมากเกินกำหนด กรุณารอสักครู่แล้วลองใหม่',
+        429,
+      );
+    }
+    recent.push(now);
+    this.registerAttemptsByIp.set(key, recent);
+  }
+
+  private readMachineMap(): Record<string, string> {
+    const entry = this.db.getAppSetting(REMOTE_NODE_MACHINE_MAP_KEY);
+    if (!entry?.value) return {};
+    try {
+      const parsed = JSON.parse(entry.value) as unknown;
+      return parsed && typeof parsed === 'object'
+        ? (parsed as Record<string, string>)
+        : {};
+    } catch {
+      return {};
+    }
+  }
+
+  private saveMachineMap(map: Record<string, string>): void {
+    this.db.setAppSetting(REMOTE_NODE_MACHINE_MAP_KEY, JSON.stringify(map));
+  }
+
+  handleAutoRegister(
+    input: {
+      name?: unknown;
+      baseUrl?: unknown;
+      nodeToken?: unknown;
+      inviteToken?: unknown;
+      machineId?: unknown;
+    },
+    clientIp = 'unknown',
+    ownerName = 'Owner',
+  ): {
+    node: RemoteNodeSummary;
+    ownerName: string;
+    action: 'registered' | 'updated';
+  } {
+    this.checkAutoRegisterRateLimit(clientIp);
+
+    const enabledEntry = this.db.getAppSetting(OWNER_INVITE_ENABLED_KEY);
+    if (enabledEntry?.value === '0') {
+      throw makeError(
+        'เจ้าของระบบปิดรับการเชื่อมต่อเครื่องใหม่อัตโนมัติอยู่',
+        403,
+      );
+    }
+
+    const secretEntry = this.db.getAppSetting(OWNER_INVITE_SECRET_KEY);
+    const candidateInvite = String(input.inviteToken ?? '').trim();
+    if (
+      !secretEntry?.value ||
+      !candidateInvite ||
+      !crypto.timingSafeEqual(
+        sha256Buffer(candidateInvite),
+        sha256Buffer(secretEntry.value),
+      )
+    ) {
+      throw makeError('รหัสเชิญไม่ถูกต้องหรือถูกรีเซ็ตไปแล้ว', 401);
+    }
+
+    const name = this.sanitizeName(input.name);
+    const baseUrl = this.validateBaseUrl(input.baseUrl);
+    const tokenSecret = this.validateTokenSecret(input.nodeToken, true)!;
+    const rawMachineId = String(input.machineId ?? '')
+      .trim()
+      .replace(/[^a-zA-Z0-9_.:-]/g, '')
+      .slice(0, 64);
+
+    const machineMap = this.readMachineMap();
+    const existingNodes = this.db.listRemoteNodes();
+    let matched: RemoteNodeSummary | undefined;
+
+    if (rawMachineId && machineMap[rawMachineId]) {
+      const mappedId = machineMap[rawMachineId];
+      matched = existingNodes.find((n) => n.id === mappedId);
+    }
+    if (!matched) {
+      matched = existingNodes.find(
+        (n) => n.baseUrl.toLowerCase() === baseUrl.toLowerCase(),
+      );
+    }
+    if (!matched) {
+      matched = existingNodes.find(
+        (n) => n.name.toLowerCase() === name.toLowerCase(),
+      );
+    }
+
+    let node: RemoteNodeSummary;
+    let action: 'registered' | 'updated';
+    if (matched) {
+      const updated = this.db.updateRemoteNode(matched.id, {
+        name,
+        baseUrl,
+        tokenSecret,
+        enabled: true,
+      });
+      if (!updated) {
+        throw makeError('ไม่สามารถอัปเดตข้อมูลเครื่องลูกได้', 500);
+      }
+      node = updated;
+      action = 'updated';
+    } else {
+      node = this.db.createRemoteNode({
+        name,
+        baseUrl,
+        tokenSecret,
+        enabled: true,
+      });
+      action = 'registered';
+    }
+
+    if (rawMachineId) {
+      machineMap[rawMachineId] = node.id;
+      this.saveMachineMap(machineMap);
+    }
+
+    this.wsHub?.broadcastToRole('owner', {
+      type: 'nodes:updated',
+      action,
+      node,
+    });
+    this.notificationBus?.push(
+      'info',
+      action === 'registered'
+        ? 'เครื่องลูกใหม่เชื่อมต่อเข้ามาแล้ว'
+        : 'อัปเดตการเชื่อมต่อเครื่องลูกแล้ว',
+      `เครื่อง "${node.name}" (${node.baseUrl}) ลงทะเบียนอัตโนมัติสำเร็จ`,
+    );
+
+    return {
+      node,
+      ownerName: String(ownerName || '').trim() || 'Owner',
+      action,
+    };
+  }
+
+  getOrCreateMachineId(): string {
+    const existing = this.db.getAppSetting(LOCAL_NODE_MACHINE_ID_KEY);
+    if (existing?.value) return existing.value;
+    const fresh = crypto.randomUUID();
+    this.db.setAppSetting(LOCAL_NODE_MACHINE_ID_KEY, fresh);
+    return fresh;
+  }
+
+  private readPendingRecord(): PendingOwnerRegisterRecord | null {
+    const entry = this.db.getAppSetting(PENDING_OWNER_REGISTER_KEY);
+    if (!entry?.value) return null;
+    try {
+      const parsed = JSON.parse(entry.value) as PendingOwnerRegisterRecord;
+      if (!parsed || typeof parsed !== 'object' || !parsed.ownerUrl) {
+        return null;
+      }
+      return parsed;
+    } catch {
+      return null;
+    }
+  }
+
+  private writePendingRecord(record: PendingOwnerRegisterRecord): void {
+    this.db.setAppSetting(PENDING_OWNER_REGISTER_KEY, JSON.stringify(record));
+  }
+
+  getAutoRegisterStatus(): AutoRegisterStatus {
+    const rec = this.readPendingRecord();
+    if (!rec) {
+      return {
+        state: 'idle',
+        ownerName: null,
+        ownerUrl: null,
+        selfBaseUrl: null,
+        nodeName: null,
+        attempts: 0,
+        lastAttemptAt: null,
+        registeredAt: null,
+        lastError: null,
+      };
+    }
+    return {
+      state: rec.state,
+      ownerName: rec.ownerName ?? null,
+      ownerUrl: rec.ownerUrl ?? null,
+      selfBaseUrl: rec.selfBaseUrl ?? null,
+      nodeName: rec.nodeName ?? null,
+      attempts: Number(rec.attempts || 0),
+      lastAttemptAt: rec.lastAttemptAt ?? null,
+      registeredAt: rec.registeredAt ?? null,
+      lastError: rec.lastError ?? null,
+    };
+  }
+
+  private schedulePendingAutoRegister(): void {
+    if (this.closed || this.autoRegisterRetryMs <= 0) return;
+    if (this.autoRegisterTimer) {
+      clearTimeout(this.autoRegisterTimer);
+      this.autoRegisterTimer = null;
+    }
+    this.autoRegisterTimer = setTimeout(() => {
+      this.autoRegisterTimer = null;
+      void this.tryAttemptPendingRegister();
+    }, this.autoRegisterRetryMs);
+    if (typeof this.autoRegisterTimer.unref === 'function') {
+      this.autoRegisterTimer.unref();
+    }
+  }
+
+  private resumePendingAutoRegisterIfNeeded(): void {
+    const rec = this.readPendingRecord();
+    if (rec && rec.state === 'pending' && rec.inviteToken && rec.nodeToken) {
+      this.schedulePendingAutoRegister();
+    }
+  }
+
+  async registerWithOwner(params: {
+    ownerUrl: string;
+    ownerName?: string | null;
+    inviteToken: string;
+    nodeName: string;
+    selfBaseUrl: string;
+    nodeToken: string;
+  }): Promise<AutoRegisterStatus & { registered: boolean }> {
+    const ownerUrl = this.validateBaseUrl(params.ownerUrl);
+    const selfBaseUrl = this.validateBaseUrl(params.selfBaseUrl);
+    const nodeName = this.sanitizeName(params.nodeName);
+    const inviteToken = String(params.inviteToken || '').trim();
+    const nodeToken = this.validateTokenSecret(params.nodeToken, true)!;
+    if (inviteToken.length < 16) {
+      throw makeError('Invite Token ไม่ถูกต้อง', 400);
+    }
+
+    const record: PendingOwnerRegisterRecord = {
+      state: 'pending',
+      ownerName: params.ownerName ? String(params.ownerName).trim() : null,
+      ownerUrl,
+      selfBaseUrl,
+      nodeName,
+      machineId: this.getOrCreateMachineId(),
+      inviteToken,
+      nodeToken,
+      attempts: 0,
+      lastAttemptAt: null,
+      registeredAt: null,
+      lastError: null,
+    };
+    this.writePendingRecord(record);
+
+    await this.tryAttemptPendingRegister();
+    const status = this.getAutoRegisterStatus();
+    return {
+      ...status,
+      registered: status.state === 'registered',
+    };
+  }
+
+  async tryAttemptPendingRegister(): Promise<boolean> {
+    if (this.closed || this.autoRegisterInFlight) return false;
+    const current = this.readPendingRecord();
+    if (
+      !current ||
+      current.state !== 'pending' ||
+      !current.inviteToken ||
+      !current.nodeToken
+    ) {
+      return false;
+    }
+
+    this.autoRegisterInFlight = true;
+    const nowIso = new Date().toISOString();
+    const nextAttempts = Number(current.attempts || 0) + 1;
+
+    try {
+      const res = await this.fetchImpl(
+        `${current.ownerUrl}/api/nodes/auto-register`,
+        {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            name: current.nodeName,
+            baseUrl: current.selfBaseUrl,
+            nodeToken: current.nodeToken,
+            inviteToken: current.inviteToken,
+            machineId: current.machineId,
+          }),
+          redirect: 'manual',
+          signal: AbortSignal.timeout(5000),
+        },
+      );
+
+      const data = (await res.json().catch(() => ({}))) as {
+        success?: boolean;
+        ownerName?: string;
+        error?: string;
+      };
+
+      if (res.ok) {
+        // Security: immediately purge plaintext inviteToken & nodeToken on success
+        const sanitized: PendingOwnerRegisterRecord = {
+          state: 'registered',
+          ownerName: data.ownerName || current.ownerName || null,
+          ownerUrl: current.ownerUrl,
+          selfBaseUrl: current.selfBaseUrl,
+          nodeName: current.nodeName,
+          machineId: current.machineId,
+          attempts: nextAttempts,
+          lastAttemptAt: nowIso,
+          registeredAt: nowIso,
+          lastError: null,
+        };
+        this.writePendingRecord(sanitized);
+        if (this.autoRegisterTimer) {
+          clearTimeout(this.autoRegisterTimer);
+          this.autoRegisterTimer = null;
+        }
+        return true;
+      }
+
+      const errorMessage =
+        data.error || `เครื่องหลักตอบกลับ HTTP ${res.status}`;
+      const nonRetryable = res.status === 401 || res.status === 403;
+
+      this.writePendingRecord({
+        ...current,
+        state: 'pending',
+        attempts: nextAttempts,
+        lastAttemptAt: nowIso,
+        lastError: errorMessage,
+      });
+
+      if (!nonRetryable) {
+        this.schedulePendingAutoRegister();
+      }
+      return false;
+    } catch (err) {
+      const message =
+        err instanceof Error && err.message
+          ? err.message
+          : 'ไม่สามารถติดต่อเครื่องหลักได้';
+      this.writePendingRecord({
+        ...current,
+        state: 'pending',
+        attempts: nextAttempts,
+        lastAttemptAt: nowIso,
+        lastError: `รอเครื่องหลักออนไลน์ (${message})`,
+      });
+      this.schedulePendingAutoRegister();
+      return false;
+    } finally {
+      this.autoRegisterInFlight = false;
+    }
   }
 }

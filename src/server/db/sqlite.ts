@@ -11,7 +11,6 @@ import type {
   InventorySnapshot,
   InventorySnapshotSlot,
   NetworkShareConfig,
-  PlayitPortSlot,
   RemoteNodeSummary,
   ScheduledTask,
   ScheduledTaskAction,
@@ -156,19 +155,6 @@ export class DashboardDatabase {
         server_name TEXT PRIMARY KEY,
         public_address TEXT NOT NULL DEFAULT '',
         welcome_note TEXT NOT NULL DEFAULT '',
-        auto_start_playit INTEGER NOT NULL DEFAULT 0,
-        auto_stop_playit INTEGER NOT NULL DEFAULT 0,
-        use_public_pool INTEGER NOT NULL DEFAULT 0,
-        updated_at TEXT NOT NULL
-      );
-
-      CREATE TABLE IF NOT EXISTS playit_port_slots (
-        id INTEGER PRIMARY KEY AUTOINCREMENT,
-        local_port INTEGER NOT NULL UNIQUE,
-        public_address TEXT NOT NULL,
-        label TEXT NOT NULL DEFAULT '',
-        enabled INTEGER NOT NULL DEFAULT 1,
-        created_at TEXT NOT NULL,
         updated_at TEXT NOT NULL
       );
 
@@ -188,26 +174,6 @@ export class DashboardDatabase {
         updated_at TEXT NOT NULL
       );
     `);
-
-    const networkCols = this.db
-      .prepare('PRAGMA table_info(server_network_config)')
-      .all() as Array<{ name: string }>;
-    const existingColNames = new Set(networkCols.map((c) => c.name));
-    if (!existingColNames.has('auto_start_playit')) {
-      this.db.exec(
-        'ALTER TABLE server_network_config ADD COLUMN auto_start_playit INTEGER NOT NULL DEFAULT 0',
-      );
-    }
-    if (!existingColNames.has('auto_stop_playit')) {
-      this.db.exec(
-        'ALTER TABLE server_network_config ADD COLUMN auto_stop_playit INTEGER NOT NULL DEFAULT 0',
-      );
-    }
-    if (!existingColNames.has('use_public_pool')) {
-      this.db.exec(
-        'ALTER TABLE server_network_config ADD COLUMN use_public_pool INTEGER NOT NULL DEFAULT 0',
-      );
-    }
   }
 
   insertTelemetry(
@@ -1099,8 +1065,7 @@ export class DashboardDatabase {
   getServerNetworkConfig(serverName: string): NetworkShareConfig {
     const row = this.db
       .prepare(
-        `SELECT server_name, public_address, welcome_note,
-                auto_start_playit, auto_stop_playit, use_public_pool, updated_at
+        `SELECT server_name, public_address, welcome_note, updated_at
          FROM server_network_config
          WHERE server_name = ?`,
       )
@@ -1109,9 +1074,6 @@ export class DashboardDatabase {
           server_name: string;
           public_address: string;
           welcome_note: string;
-          auto_start_playit: number;
-          auto_stop_playit: number;
-          use_public_pool: number;
           updated_at: string;
         }
       | undefined;
@@ -1121,9 +1083,6 @@ export class DashboardDatabase {
         serverName,
         publicAddress: '',
         welcomeNote: '',
-        autoStartPlayit: false,
-        autoStopPlayit: false,
-        usePublicPool: false,
         updatedAt: null,
       };
     }
@@ -1132,9 +1091,6 @@ export class DashboardDatabase {
       serverName: row.server_name,
       publicAddress: row.public_address || '',
       welcomeNote: row.welcome_note || '',
-      autoStartPlayit: Boolean(row.auto_start_playit),
-      autoStopPlayit: Boolean(row.auto_stop_playit),
-      usePublicPool: Boolean(row.use_public_pool),
       updatedAt: row.updated_at || null,
     };
   }
@@ -1142,17 +1098,13 @@ export class DashboardDatabase {
   getAllServerNetworkConfigs(): Map<string, NetworkShareConfig> {
     const rows = this.db
       .prepare(
-        `SELECT server_name, public_address, welcome_note,
-                auto_start_playit, auto_stop_playit, use_public_pool, updated_at
+        `SELECT server_name, public_address, welcome_note, updated_at
          FROM server_network_config`,
       )
       .all() as Array<{
       server_name: string;
       public_address: string;
       welcome_note: string;
-      auto_start_playit: number;
-      auto_stop_playit: number;
-      use_public_pool: number;
       updated_at: string;
     }>;
 
@@ -1162,9 +1114,6 @@ export class DashboardDatabase {
         serverName: row.server_name,
         publicAddress: row.public_address || '',
         welcomeNote: row.welcome_note || '',
-        autoStartPlayit: Boolean(row.auto_start_playit),
-        autoStopPlayit: Boolean(row.auto_stop_playit),
-        usePublicPool: Boolean(row.use_public_pool),
         updatedAt: row.updated_at || null,
       });
     }
@@ -1176,9 +1125,6 @@ export class DashboardDatabase {
     updates: {
       publicAddress?: string;
       welcomeNote?: string;
-      autoStartPlayit?: boolean;
-      autoStopPlayit?: boolean;
-      usePublicPool?: boolean;
     },
   ): NetworkShareConfig {
     const existing = this.getServerNetworkConfig(serverName);
@@ -1190,192 +1136,21 @@ export class DashboardDatabase {
       updates.welcomeNote !== undefined
         ? updates.welcomeNote
         : existing.welcomeNote;
-    const autoStartPlayit =
-      updates.autoStartPlayit !== undefined
-        ? updates.autoStartPlayit
-        : existing.autoStartPlayit;
-    const autoStopPlayit =
-      updates.autoStopPlayit !== undefined
-        ? updates.autoStopPlayit
-        : existing.autoStopPlayit;
-    const usePublicPool =
-      updates.usePublicPool !== undefined
-        ? updates.usePublicPool
-        : existing.usePublicPool;
 
     const now = new Date().toISOString();
     this.db
       .prepare(
         `INSERT INTO server_network_config (
-          server_name, public_address, welcome_note,
-          auto_start_playit, auto_stop_playit, use_public_pool, updated_at
-        ) VALUES (?, ?, ?, ?, ?, ?, ?)
+          server_name, public_address, welcome_note, updated_at
+        ) VALUES (?, ?, ?, ?)
         ON CONFLICT(server_name) DO UPDATE SET
           public_address = excluded.public_address,
           welcome_note = excluded.welcome_note,
-          auto_start_playit = excluded.auto_start_playit,
-          auto_stop_playit = excluded.auto_stop_playit,
-          use_public_pool = excluded.use_public_pool,
           updated_at = excluded.updated_at`,
       )
-      .run(
-        serverName,
-        publicAddress,
-        welcomeNote,
-        autoStartPlayit ? 1 : 0,
-        autoStopPlayit ? 1 : 0,
-        usePublicPool ? 1 : 0,
-        now,
-      );
+      .run(serverName, publicAddress, welcomeNote, now);
 
     return this.getServerNetworkConfig(serverName);
-  }
-
-  private mapPublicSlotRow(row: {
-    id: number;
-    local_port: number;
-    public_address: string;
-    label: string;
-    enabled: number;
-    created_at: string;
-    updated_at: string;
-  }): PlayitPortSlot {
-    return {
-      id: Number(row.id),
-      localPort: Number(row.local_port),
-      publicAddress: row.public_address || '',
-      label: row.label || '',
-      enabled: Boolean(row.enabled),
-      createdAt: row.created_at,
-      updatedAt: row.updated_at,
-    };
-  }
-
-  listPublicSlots(): PlayitPortSlot[] {
-    const rows = this.db
-      .prepare(
-        `SELECT id, local_port, public_address, label, enabled, created_at, updated_at
-         FROM playit_port_slots
-         ORDER BY local_port ASC`,
-      )
-      .all() as Array<{
-      id: number;
-      local_port: number;
-      public_address: string;
-      label: string;
-      enabled: number;
-      created_at: string;
-      updated_at: string;
-    }>;
-    return rows.map((r) => this.mapPublicSlotRow(r));
-  }
-
-  getPublicSlotById(id: number): PlayitPortSlot | null {
-    const row = this.db
-      .prepare(
-        `SELECT id, local_port, public_address, label, enabled, created_at, updated_at
-         FROM playit_port_slots
-         WHERE id = ?`,
-      )
-      .get(id) as
-      | {
-          id: number;
-          local_port: number;
-          public_address: string;
-          label: string;
-          enabled: number;
-          created_at: string;
-          updated_at: string;
-        }
-      | undefined;
-    return row ? this.mapPublicSlotRow(row) : null;
-  }
-
-  createPublicSlot(input: {
-    localPort: number;
-    publicAddress: string;
-    label?: string;
-    enabled?: boolean;
-  }): PlayitPortSlot {
-    const now = new Date().toISOString();
-    try {
-      const res = this.db
-        .prepare(
-          `INSERT INTO playit_port_slots (
-            local_port, public_address, label, enabled, created_at, updated_at
-          ) VALUES (?, ?, ?, ?, ?, ?)`,
-        )
-        .run(
-          input.localPort,
-          input.publicAddress,
-          input.label ?? '',
-          input.enabled !== false ? 1 : 0,
-          now,
-          now,
-        );
-      return this.getPublicSlotById(Number(res.lastInsertRowid))!;
-    } catch (err) {
-      if (/UNIQUE constraint failed/i.test((err as Error).message)) {
-        const dupErr = new Error('พอร์ตนี้มีอยู่ในรายการช่อง Public แล้ว') as Error & {
-          status?: number;
-        };
-        dupErr.status = 409;
-        throw dupErr;
-      }
-      throw err;
-    }
-  }
-
-  updatePublicSlot(
-    id: number,
-    updates: Partial<{
-      localPort: number;
-      publicAddress: string;
-      label: string;
-      enabled: boolean;
-    }>,
-  ): PlayitPortSlot | null {
-    const existing = this.getPublicSlotById(id);
-    if (!existing) return null;
-
-    const localPort =
-      updates.localPort !== undefined ? updates.localPort : existing.localPort;
-    const publicAddress =
-      updates.publicAddress !== undefined
-        ? updates.publicAddress
-        : existing.publicAddress;
-    const label = updates.label !== undefined ? updates.label : existing.label;
-    const enabled =
-      updates.enabled !== undefined ? updates.enabled : existing.enabled;
-    const now = new Date().toISOString();
-
-    try {
-      this.db
-        .prepare(
-          `UPDATE playit_port_slots
-           SET local_port = ?, public_address = ?, label = ?, enabled = ?, updated_at = ?
-           WHERE id = ?`,
-        )
-        .run(localPort, publicAddress, label, enabled ? 1 : 0, now, id);
-    } catch (err) {
-      if (/UNIQUE constraint failed/i.test((err as Error).message)) {
-        const dupErr = new Error('พอร์ตนี้มีอยู่ในรายการช่อง Public แล้ว') as Error & {
-          status?: number;
-        };
-        dupErr.status = 409;
-        throw dupErr;
-      }
-      throw err;
-    }
-
-    return this.getPublicSlotById(id);
-  }
-
-  deletePublicSlot(id: number): boolean {
-    const res = this.db
-      .prepare('DELETE FROM playit_port_slots WHERE id = ?')
-      .run(id);
-    return res.changes > 0;
   }
 
   getAppSetting(key: string): { value: string; updatedAt: string } | null {

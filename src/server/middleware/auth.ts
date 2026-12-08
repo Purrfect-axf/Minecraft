@@ -157,7 +157,7 @@ function sha256(value: string): Buffer {
 
 export class SecurityManager {
   public readonly sessions = new Map<string, SessionInfo>();
-  private readonly password: string;
+  private password: string;
   private readonly sessionTtlMs: number;
   private readonly maxAttempts: number;
   private readonly windowMs: number;
@@ -204,6 +204,24 @@ export class SecurityManager {
 
   setNodeTokenValidator(fn?: (token: string) => boolean): void {
     this.validateNodeToken = fn;
+  }
+
+  setPassword(newPassword: string): void {
+    this.password = String(newPassword || '');
+  }
+
+  createOwnerSession(): {
+    token: string;
+    user: AuthUser;
+    permissions: DashboardPermissions;
+  } {
+    const user: AuthUser = { username: 'owner', role: 'owner' };
+    const token = this.createSession(user.username, user.role);
+    return {
+      token,
+      user,
+      permissions: getPermissionsForRole('owner'),
+    };
   }
 
   destroy(): void {
@@ -423,7 +441,7 @@ export class SecurityManager {
   honoMiddleware(): MiddlewareHandler {
     return async (c, next) => {
       const path = new URL(c.req.url).pathname;
-      if (path === '/api/auth/login') {
+      if (isPublicApiPath(path)) {
         return next();
       }
 
@@ -440,6 +458,16 @@ export class SecurityManager {
       return next();
     };
   }
+}
+
+function isPublicApiPath(pathname: string): boolean {
+  return (
+    pathname === '/api/auth/login' ||
+    pathname === '/api/health' ||
+    pathname === '/api/setup/status' ||
+    pathname === '/api/setup/complete' ||
+    pathname === '/api/nodes/auto-register'
+  );
 }
 
 export function requireRole(...allowed: DashboardRole[]): MiddlewareHandler {
@@ -566,7 +594,7 @@ export function isRouteAllowedForRole(
 export function rbacMiddleware(): MiddlewareHandler {
   return async (c, next) => {
     const pathname = new URL(c.req.url).pathname;
-    if (pathname === '/api/auth/login') {
+    if (isPublicApiPath(pathname)) {
       return next();
     }
 

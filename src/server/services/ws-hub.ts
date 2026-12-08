@@ -118,6 +118,18 @@ export class WsHub {
     }
   }
 
+  broadcastToRole(role: string, payload: WsServerMessage): void {
+    const encoded = JSON.stringify(payload);
+    for (const ws of this.clients) {
+      if (ws.data?.role !== role) continue;
+      try {
+        ws.send(encoded);
+      } catch {
+        this.clients.delete(ws);
+      }
+    }
+  }
+
   broadcastToServer(serverName: string, payload: WsServerMessage): void {
     const encoded = JSON.stringify(payload);
     for (const ws of this.clients) {

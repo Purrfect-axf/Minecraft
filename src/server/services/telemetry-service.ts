@@ -9,7 +9,11 @@ import type {
   TelemetryServerMetrics,
 } from '../../shared/types.ts';
 import type { DashboardDatabase } from '../db/sqlite.ts';
-import { detectLanIpv4Addresses, getPreferredLanIp } from '../lib/fs-utils.ts';
+import {
+  detectLanIpv4Addresses,
+  getPreferredLanIp,
+  getRadminIp,
+} from '../lib/fs-utils.ts';
 import { readPropertiesFile } from '../lib/properties.ts';
 import type { ServerPaths } from '../lib/server-paths.ts';
 import type { ProcessManager } from './process-manager.ts';
@@ -32,10 +36,7 @@ export class TelemetryService {
   private readonly maxUploadMb: number;
   private readonly discordWebhookConfigured: boolean;
   private readonly isBackupInProgressFn?: (name: string) => boolean;
-  private readonly getPlayitSummaryFn?: () => {
-    running: boolean;
-    domain: string | null;
-  };
+  private readonly getRadminIpFn: () => string | null;
 
   private readonly memorySamples: TelemetrySample[] = [];
   private readonly maxMemorySamples = 120; // 4 minutes at 2s intervals
@@ -69,7 +70,7 @@ export class TelemetryService {
     maxUploadMb = 500,
     discordWebhookConfigured = false,
     isBackupInProgressFn,
-    getPlayitSummaryFn,
+    getRadminIpFn = () => getRadminIp(),
     sampleIntervalMs = 2000,
   }: {
     serverPaths: ServerPaths;
@@ -82,7 +83,7 @@ export class TelemetryService {
     maxUploadMb?: number;
     discordWebhookConfigured?: boolean;
     isBackupInProgressFn?: (name: string) => boolean;
-    getPlayitSummaryFn?: () => { running: boolean; domain: string | null };
+    getRadminIpFn?: () => string | null;
     sampleIntervalMs?: number;
   }) {
     this.serverPaths = serverPaths;
@@ -95,7 +96,7 @@ export class TelemetryService {
     this.maxUploadMb = maxUploadMb;
     this.discordWebhookConfigured = discordWebhookConfigured;
     this.isBackupInProgressFn = isBackupInProgressFn;
-    this.getPlayitSummaryFn = getPlayitSummaryFn;
+    this.getRadminIpFn = getRadminIpFn;
 
     if (sampleIntervalMs > 0) {
       this.samplerTimer = setInterval(() => {
@@ -174,30 +175,16 @@ export class TelemetryService {
 
   private applyNetworkState(summaries: ServerSummary[]): ServerSummary[] {
     const networkConfigs = this.db.getAllServerNetworkConfigs();
-    const publicSlots = this.db.listPublicSlots();
-    const slotByPort = new Map<number, string>();
-    for (const slot of publicSlots) {
-      if (slot.enabled && !slotByPort.has(slot.localPort)) {
-        slotByPort.set(slot.localPort, slot.publicAddress);
-      }
-    }
-    const playitSummary = this.getPlayitSummaryFn?.() ?? null;
+    const radminIp = this.getRadminIpFn();
     return summaries.map((s) => {
       const netCfg = networkConfigs.get(s.name);
       const savedPublic = netCfg?.publicAddress?.trim() || '';
-      const slotPublic = slotByPort.get(Number(s.port)) || '';
-      const resolvedPublic =
-        savedPublic ||
-        slotPublic ||
-        (playitSummary?.running && playitSummary.domain
-          ? playitSummary.domain
-          : '') ||
-        null;
+      const defaultRadmin =
+        !this.publicHost && radminIp ? `${radminIp}:${s.port}` : null;
+      const resolvedPublic = savedPublic || defaultRadmin;
       return {
         ...s,
         publicAddress: resolvedPublic,
-        playitRunning: Boolean(playitSummary?.running),
-        autoStartPlayit: Boolean(netCfg?.autoStartPlayit),
       };
     });
   }

@@ -1,3 +1,4 @@
+import fs from 'node:fs';
 import path from 'node:path';
 
 export class PathValidationError extends Error {
@@ -15,13 +16,23 @@ function normalizeForComparison(targetPath: string): string {
 }
 
 export class ServerPaths {
-  public readonly root: string;
+  public root: string;
 
   constructor(root: string) {
     if (!root || typeof root !== 'string') {
       throw new Error('Root servers path is required');
     }
     this.root = path.resolve(root);
+  }
+
+  setRootPath(newRoot: string): string {
+    if (!newRoot || typeof newRoot !== 'string' || !newRoot.trim()) {
+      throw new PathValidationError('โฟลเดอร์เก็บเซิร์ฟเวอร์ไม่ถูกต้อง');
+    }
+    const resolved = path.resolve(newRoot.trim());
+    fs.mkdirSync(resolved, { recursive: true });
+    this.root = resolved;
+    return resolved;
   }
 
   assertServerName(name: unknown): string {
