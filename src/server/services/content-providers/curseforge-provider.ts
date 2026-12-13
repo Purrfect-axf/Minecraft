@@ -231,7 +231,7 @@ export class CurseForgeProvider implements ContentProvider {
   public readonly id = 'curseforge' as const;
   public readonly name = 'CurseForge';
 
-  private readonly apiKey: string;
+  private apiKey: string;
   private readonly cache: BoundedTtlCache<unknown>;
   private readonly facetsCache: BoundedTtlCache<ContentFacetsResponse>;
   private readonly fetchImpl?: typeof fetch;
@@ -261,6 +261,11 @@ export class CurseForgeProvider implements ContentProvider {
     this.facetsCache = new BoundedTtlCache(facetsCacheTtlMs, 32, nowFn);
     this.fetchImpl = fetchFn;
     this.apiBase = apiBase.replace(/\/+$/, '');
+  }
+
+  setApiKey(key: string): void {
+    this.apiKey = String(key || '').trim();
+    this.clearCache();
   }
 
   isConfigured(): boolean {

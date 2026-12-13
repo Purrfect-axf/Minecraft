@@ -6,24 +6,52 @@ import { GpuProgressBar, TactileButton } from './UiPrimitives.tsx';
 
 type LoaderOption = 'vanilla' | 'paper' | 'fabric' | 'forge' | 'neoforge' | 'modpack';
 
-const LOADERS: Array<{ id: LoaderOption; name: string; desc: string }> = [
-  { id: 'paper', name: 'Paper', desc: 'ลื่นที่สุด + รองรับ Plugins' },
-  { id: 'vanilla', name: 'Vanilla', desc: 'ต้นฉบับจาก Mojang' },
-  { id: 'fabric', name: 'Fabric', desc: 'ม็อดสมัยใหม่ เบาเร็ว' },
-  { id: 'forge', name: 'Forge', desc: 'ม็อดแพ็กคลาสสิก' },
-  { id: 'neoforge', name: 'NeoForge', desc: 'Forge ยุคใหม่ (1.20.1+)' },
-  { id: 'modpack', name: 'Modpack (.zip)', desc: 'ลิงก์ .zip หรืออัปโหลดไฟล์' },
+const PRIMARY_LOADERS: Array<{ id: LoaderOption; name: string; desc: string }> = [
+  {
+    id: 'paper',
+    name: 'Paper (แนะนำ)',
+    desc: 'ลื่น รองรับปลั๊กอิน',
+  },
+  {
+    id: 'fabric',
+    name: 'Fabric',
+    desc: 'ม็อดยุคใหม่ เบาเร็ว',
+  },
+  {
+    id: 'forge',
+    name: 'Forge',
+    desc: 'ม็อดคลาสสิก',
+  },
+  {
+    id: 'modpack',
+    name: 'Modpack (.zip)',
+    desc: 'URL หรือไฟล์ .zip',
+  },
+];
+
+const SECONDARY_LOADERS: Array<{ id: LoaderOption; name: string }> = [
+  { id: 'vanilla', name: 'Vanilla' },
+  { id: 'neoforge', name: 'NeoForge' },
+];
+
+const RAM_PRESETS: Array<{ gb: number; label: string }> = [
+  { gb: 2, label: '2 GB' },
+  { gb: 4, label: '4 GB (แนะนำ)' },
+  { gb: 6, label: '6 GB' },
+  { gb: 8, label: '8 GB' },
 ];
 
 export function CreateServerWizard({
   open,
   activeJob,
+  ramTotalGb = null,
   onClose,
   onCreated,
   onToast,
 }: {
   open: boolean;
   activeJob: JobProgress | null;
+  ramTotalGb?: number | null;
   onClose: () => void;
   onCreated: (serverName: string) => void;
   onToast: (kind: 'success' | 'error' | 'warning' | 'info', msg: string) => void;
@@ -219,9 +247,9 @@ export function CreateServerWizard({
       }}
     >
       <div className="modal-box max-w-2xl p-5 overflow-hidden">
-        <div className="flex items-center justify-between gap-2 pb-3 border-b border-slate-800">
+        <div className="flex items-center justify-between gap-2 pb-3 border-b border-[var(--border-default)]">
           <h2 id="create-wizard-title" className="text-base font-semibold m-0">
-            สร้างเซิร์ฟเวอร์ Minecraft ใหม่
+            สร้างเซิร์ฟใหม่
           </h2>
           <button
             type="button"
@@ -236,30 +264,30 @@ export function CreateServerWizard({
         <form onSubmit={handleSubmit} className="flex-1 overflow-y-auto py-4 space-y-4 pr-1">
           <div>
             <label className="block text-xs font-medium text-slate-300 mb-1">
-              ชื่อเซิร์ฟเวอร์ (ตัวอักษรอังกฤษ ตัวเลข _ - ห้ามเว้นวรรค)
+              ชื่อเซิร์ฟ
             </label>
             <input
               type="text"
               className="input mono"
               placeholder="เช่น Survival_2026"
               value={name}
-              onChange={(e) => setName(e.target.value.replace(/\s+/g, ''))}
+              onChange={(e) => setName(e.target.value.replace(/\s+/g, '_'))}
               disabled={submitting}
               required
             />
             {isNameInvalid ? (
               <p className="text-xs text-red-400 m-0 mt-1">
-                ใช้ได้เฉพาะ a-z, A-Z, 0-9, _ และ - เท่านั้น
+                ใช้ได้เฉพาะ a-z, 0-9, _ -
               </p>
             ) : null}
           </div>
 
-          <div>
-            <div className="text-xs font-medium text-slate-300 mb-1.5">
-              เลือกรูปแบบ (Loader / Modpack)
+          <div className="space-y-2">
+            <div className="text-xs font-medium text-slate-300">
+              รูปแบบเซิร์ฟ
             </div>
-            <div className="grid grid-cols-2 sm:grid-cols-3 gap-2">
-              {LOADERS.map((item) => {
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+              {PRIMARY_LOADERS.map((item) => {
                 const selected = loader === item.id;
                 return (
                   <button
@@ -270,7 +298,7 @@ export function CreateServerWizard({
                     className={`interactive-row text-left rounded-lg border p-2.5 cursor-pointer ${
                       selected
                         ? 'border-blue-500 bg-blue-500/15'
-                        : 'border-slate-800 bg-[#0d1218]'
+                        : 'border-[var(--border-default)] bg-[var(--bg-input)]'
                     }`}
                   >
                     <div className="text-sm font-semibold text-slate-100">
@@ -283,10 +311,31 @@ export function CreateServerWizard({
                 );
               })}
             </div>
+            <div className="flex flex-wrap items-center gap-2 pt-0.5">
+              <span className="text-[11px] text-slate-400">
+                อื่น:
+              </span>
+              {SECONDARY_LOADERS.map((item) => {
+                const selected = loader === item.id;
+                return (
+                  <button
+                    key={item.id}
+                    type="button"
+                    disabled={submitting}
+                    onClick={() => setLoader(item.id)}
+                    className={`btn btn-xs ${
+                      selected ? 'btn-primary' : 'btn-secondary'
+                    }`}
+                  >
+                    {item.name}
+                  </button>
+                );
+              })}
+            </div>
           </div>
 
           {loader === 'modpack' ? (
-            <div className="space-y-2.5 rounded-lg border border-slate-800 bg-[#0d1218] p-3">
+            <div className="space-y-2.5 rounded-lg border border-[var(--border-default)] bg-[var(--bg-input)] p-3">
               <div className="flex items-center gap-2">
                 <button
                   type="button"
@@ -295,7 +344,7 @@ export function CreateServerWizard({
                     modpackSourceMode === 'url' ? 'btn-primary' : 'btn-secondary'
                   }`}
                 >
-                  ลิงก์ URL (.zip)
+                  ลิงก์ URL
                 </button>
                 <button
                   type="button"
@@ -304,7 +353,7 @@ export function CreateServerWizard({
                     modpackSourceMode === 'file' ? 'btn-primary' : 'btn-secondary'
                   }`}
                 >
-                  อัปโหลดไฟล์ .zip
+                  อัปโหลด .zip
                 </button>
               </div>
 
@@ -329,37 +378,80 @@ export function CreateServerWizard({
               )}
             </div>
           ) : (
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-              <div>
-                <label className="block text-xs text-slate-400 mb-1">
-                  เวอร์ชันเกม {loadingVersions ? '(กำลังโหลด...)' : ''}
-                </label>
-                <select
-                  className="input mono"
-                  value={gameVersion}
-                  disabled={submitting || loadingVersions}
-                  onChange={(e) => setGameVersion(e.target.value)}
-                >
-                  {versions.map((v) => (
-                    <option key={v} value={v}>
-                      {v}
-                    </option>
-                  ))}
-                </select>
-              </div>
+            <div>
+              <label className="block text-xs font-medium text-slate-300 mb-1">
+                เวอร์ชันเกม {loadingVersions ? '(โหลด...)' : ''}
+              </label>
+              <select
+                className="input mono"
+                value={gameVersion}
+                disabled={submitting || loadingVersions}
+                onChange={(e) => setGameVersion(e.target.value)}
+              >
+                {versions.map((v) => (
+                  <option key={v} value={v}>
+                    {v}
+                  </option>
+                ))}
+              </select>
+            </div>
+          )}
 
-              {loaderVersions.length > 0 ? (
+          <div className="space-y-2">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <span className="text-xs font-medium text-slate-300">
+                RAM
+              </span>
+              {ramTotalGb ? (
+                <span className="text-[11px] text-slate-400 tabular-nums">
+                  เครื่องมี {ramTotalGb.toFixed(1)} GB
+                </span>
+              ) : null}
+            </div>
+            <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
+              {RAM_PRESETS.map((preset) => {
+                const selected = ram === preset.gb;
+                return (
+                  <button
+                    key={preset.gb}
+                    type="button"
+                    disabled={submitting}
+                    onClick={() => setRam(preset.gb)}
+                    className={`rounded-lg border px-2.5 py-2 text-xs font-medium transition-colors cursor-pointer ${
+                      selected
+                        ? 'border-blue-500 bg-blue-500/15 text-blue-200'
+                        : 'border-[var(--border-default)] bg-[var(--bg-input)] text-slate-300 hover:border-[var(--border-default)]'
+                    }`}
+                  >
+                    {preset.label}
+                  </button>
+                );
+              })}
+            </div>
+            {ramTotalGb && ram > ramTotalGb * 0.5 ? (
+              <p className="text-[11px] text-amber-300/90 m-0">
+                เกินครึ่งของเครื่อง อาจทำให้เกมหน่วง
+              </p>
+            ) : null}
+          </div>
+
+          <details className="rounded-lg border border-[var(--border-default)] bg-[var(--bg-input)] px-3 py-2.5">
+            <summary className="text-xs font-medium text-slate-300 cursor-pointer select-none">
+              ขั้นสูง (Build / Port / RAM)
+            </summary>
+            <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 mt-3">
+              {loader !== 'modpack' && loaderVersions.length > 0 ? (
                 <div>
                   <label className="block text-xs text-slate-400 mb-1">
-                    Build / Loader Version
+                    Build Version
                   </label>
                   <select
-                    className="input mono"
+                    className="input mono text-xs"
                     value={loaderVersion}
                     disabled={submitting}
                     onChange={(e) => setLoaderVersion(e.target.value)}
                   >
-                    <option value="">แนะนำล่าสุด (อัตโนมัติ)</option>
+                    <option value="">ล่าสุด (อัตโนมัติ)</option>
                     {loaderVersions.slice(0, 40).map((lv) => (
                       <option key={lv} value={lv}>
                         {lv}
@@ -368,38 +460,41 @@ export function CreateServerWizard({
                   </select>
                 </div>
               ) : null}
-            </div>
-          )}
 
-          <div className="grid grid-cols-2 gap-3">
-            <div>
-              <label className="block text-xs text-slate-400 mb-1">RAM (GB)</label>
-              <input
-                type="number"
-                min={1}
-                max={64}
-                className="input tabular-nums"
-                value={ram}
-                disabled={submitting}
-                onChange={(e) => setRam(Math.max(1, Number(e.target.value) || 4))}
-              />
+              <div>
+                <label className="block text-xs text-slate-400 mb-1">
+                  RAM (GB)
+                </label>
+                <input
+                  type="number"
+                  min={1}
+                  max={64}
+                  className="input tabular-nums"
+                  value={ram}
+                  disabled={submitting}
+                  onChange={(e) => setRam(Math.max(1, Number(e.target.value) || 4))}
+                />
+              </div>
+
+              <div>
+                <label className="block text-xs text-slate-400 mb-1">
+                  Port
+                </label>
+                <input
+                  type="number"
+                  min={1024}
+                  max={65535}
+                  className="input mono tabular-nums"
+                  value={port}
+                  disabled={submitting}
+                  onChange={(e) => setPort(Number(e.target.value) || 25565)}
+                />
+              </div>
             </div>
-            <div>
-              <label className="block text-xs text-slate-400 mb-1">Server Port</label>
-              <input
-                type="number"
-                min={1024}
-                max={65535}
-                className="input mono tabular-nums"
-                value={port}
-                disabled={submitting}
-                onChange={(e) => setPort(Number(e.target.value) || 25565)}
-              />
-            </div>
-          </div>
+          </details>
 
           {effectiveJob ? (
-            <div className="rounded-lg border border-blue-500/35 bg-[#0d1218] p-3 space-y-2">
+            <div className="rounded-lg border border-blue-500/35 bg-[var(--bg-input)] p-3 space-y-2">
               <div className="flex items-center justify-between text-xs">
                 <span className="font-medium text-blue-200">
                   {effectiveJob.step}
@@ -422,7 +517,7 @@ export function CreateServerWizard({
             </div>
           ) : null}
 
-          <div className="flex justify-end gap-2 pt-2 border-t border-slate-800">
+          <div className="flex justify-end gap-2 pt-2 border-t border-[var(--border-default)]">
             <TactileButton
               type="button"
               className="btn btn-secondary"
@@ -438,7 +533,7 @@ export function CreateServerWizard({
               disabled={!trimmedName || isNameInvalid || submitting}
             >
               <Icons.Plus size={15} />
-              <span>เริ่มสร้างเซิร์ฟเวอร์</span>
+              <span>สร้างเซิร์ฟ</span>
             </TactileButton>
           </div>
         </form>

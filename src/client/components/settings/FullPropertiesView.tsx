@@ -147,10 +147,10 @@ export function FullPropertiesView({
   return (
     <div className="space-y-4">
       {online ? (
-        <div className="rounded-lg border border-sky-500/40 bg-sky-500/10 px-3.5 py-2.5 text-xs text-sky-200 flex items-start gap-2">
-          <Icons.Info size={16} className="shrink-0 text-sky-400 mt-0.5" />
+        <div className="rounded-lg border border-blue-500/40 bg-blue-500/10 px-3.5 py-2.5 text-xs text-blue-200 flex items-start gap-2">
+          <Icons.Info size={16} className="shrink-0 text-blue-400 mt-0.5" />
           <span>
-            เซิร์ฟเวอร์กำลังเปิดอยู่ — การแก้ไขค่าส่วนใหญ่ใน server.properties จะมีผลหลัง Restart เซิร์ฟเวอร์
+            เซิร์ฟเปิดอยู่ — ค่าส่วนใหญ่มีผลหลังรีสตาร์ต
           </span>
         </div>
       ) : null}
@@ -209,7 +209,7 @@ export function FullPropertiesView({
                 className={`px-2.5 py-1.5 rounded-full text-xs font-medium whitespace-nowrap border transition-colors ${
                   active
                     ? 'border-emerald-400/70 bg-emerald-500/20 text-emerald-200'
-                    : 'border-slate-700 bg-[#0d1218] text-slate-300 hover:border-slate-500'
+                    : 'border-[var(--border-default)] bg-[var(--bg-input)] text-slate-300 hover:border-slate-500'
                 }`}
               >
                 {cat.label}
@@ -302,7 +302,7 @@ export function FullPropertiesView({
                 className={`rounded-lg border p-3 flex flex-col sm:flex-row sm:items-center justify-between gap-3 ${
                   isDirty
                     ? 'border-amber-500/55 bg-amber-950/15'
-                    : 'border-slate-800 bg-[#0d1218]'
+                    : 'border-[var(--border-default)] bg-[var(--bg-input)]'
                 }`}
               >
                 <div className="min-w-0 space-y-1 flex-1">
@@ -310,11 +310,11 @@ export function FullPropertiesView({
                     <span className="text-xs font-semibold text-slate-100">
                       {field.labelTh}
                     </span>
-                    <code className="text-[11px] px-1.5 py-0.5 rounded bg-slate-900 text-sky-300">
+                    <code className="text-[11px] px-1.5 py-0.5 rounded bg-slate-900 text-blue-300">
                       {field.key}
                     </code>
                     {field.locked || field.masked ? (
-                      <span className="inline-flex items-center gap-1 text-[10px] px-2 py-0.5 rounded-full border border-slate-700 bg-slate-800 text-slate-300">
+                      <span className="inline-flex items-center gap-1 text-[10px] px-2 py-0.5 rounded-full border border-[var(--border-default)] bg-slate-800 text-slate-300">
                         <Icons.Lock size={10} />
                         <span>ป้องกันความปลอดภัย</span>
                       </span>
@@ -369,7 +369,7 @@ export function FullPropertiesView({
                         <span className="content-toggle-thumb" />
                       </button>
                       <span className="text-xs text-slate-300">
-                        {currentVal === 'true' ? 'เปิด (true)' : 'ปิด (false)'}
+                        {currentVal === 'true' ? 'เปิด' : 'ปิด'}
                       </span>
                     </label>
                   ) : field.type === 'enum' && field.options ? (

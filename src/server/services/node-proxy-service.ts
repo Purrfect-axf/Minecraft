@@ -2,8 +2,11 @@ import crypto from 'node:crypto';
 import { encodeInviteCode } from '../../shared/pairing.ts';
 import type {
   AutoRegisterStatus,
+  IncomingPairRequest,
   LocalNodeTokenStatus,
+  OutgoingPairSession,
   OwnerInviteInfo,
+  PairedControllerSummary,
   RemoteNodeSummary,
 } from '../../shared/types.ts';
 import type { DashboardDatabase } from '../db/sqlite.ts';
@@ -17,10 +20,20 @@ const OWNER_INVITE_SECRET_KEY = 'owner_invite_secret';
 const OWNER_INVITE_ENABLED_KEY = 'owner_invite_enabled';
 const REMOTE_NODE_MACHINE_MAP_KEY = 'remote_node_machine_map';
 const PENDING_OWNER_REGISTER_KEY = 'pending_owner_register';
+const PAIRED_CONTROLLER_TOKENS_KEY = 'paired_controller_tokens';
+const DISCOVERY_PAIRING_OPEN_KEY = 'discovery_pairing_open';
 
 const AUTO_REGISTER_WINDOW_MS = 5 * 60 * 1000;
 const AUTO_REGISTER_MAX_ATTEMPTS_PER_IP = 10;
 const DEFAULT_AUTO_REGISTER_RETRY_MS = 15_000;
+
+const PAIR_REQUEST_TTL_MS = 120_000;
+const PAIR_MAX_PENDING = 5;
+const PAIR_RATE_WINDOW_MS = 5 * 60 * 1000;
+const PAIR_MAX_ATTEMPTS_PER_IP = 10;
+const DEFAULT_PAIR_POLL_INTERVAL_MS = 1500;
+const PAIR_RESOLVED_RETENTION_MS = 5 * 60 * 1000;
+const IP_UPDATE_THROTTLE_MS = 30_000;
 
 const PROBE_TIMEOUT_MS = 2500;
 const NORMAL_PROXY_TIMEOUT_MS = 30_000;
@@ -87,6 +100,47 @@ interface PendingOwnerRegisterRecord {
   lastError: string | null;
 }
 
+interface StoredPairedControllerRecord {
+  id: string;
+  ownerMachineId: string;
+  ownerName: string;
+  tokenHash: string;
+  createdAt: string;
+}
+
+interface InternalIncomingPairRequest {
+  requestId: string;
+  requesterMachineId: string;
+  requesterName: string;
+  requesterIp: string;
+  peerName: string;
+  peerMachineId: string;
+  confirmCode: string;
+  pollSecret: string;
+  status: 'pending' | 'approved' | 'rejected' | 'expired';
+  createdAt: number;
+  expiresAt: number;
+  issuedToken?: string;
+  delivered: boolean;
+}
+
+interface InternalOutgoingPairSession {
+  sessionId: string;
+  requestId: string;
+  peerMachineId: string | null;
+  peerName: string;
+  baseUrl: string;
+  confirmCode: string;
+  pollSecret: string;
+  status: 'pending' | 'approved' | 'rejected' | 'expired' | 'error';
+  error: string | null;
+  nodeId: string | null;
+  createdAt: string;
+  expiresAt: string;
+  timer: ReturnType<typeof setTimeout> | null;
+  inFlight: boolean;
+}
+
 export class NodeProxyService {
   private readonly db: DashboardDatabase;
   private readonly remoteNodeTokenEnv: string;
@@ -94,8 +148,20 @@ export class NodeProxyService {
   private readonly wsHub?: WsHub;
   private readonly notificationBus?: NotificationBus;
   private readonly autoRegisterRetryMs: number;
+  private readonly pairPollIntervalMs: number;
   private readonly nowFn: () => number;
   private readonly registerAttemptsByIp = new Map<string, number[]>();
+  private readonly pairRequestAttemptsByIp = new Map<string, number[]>();
+  private readonly pairPollFailuresByIp = new Map<string, number[]>();
+  private readonly incomingPairRequests = new Map<
+    string,
+    InternalIncomingPairRequest
+  >();
+  private readonly outgoingPairSessions = new Map<
+    string,
+    InternalOutgoingPairSession
+  >();
+  private readonly lastIpUpdateAttemptByMachine = new Map<string, number>();
   private autoRegisterTimer: ReturnType<typeof setTimeout> | null = null;
   private autoRegisterInFlight = false;
   private closed = false;
@@ -107,6 +173,7 @@ export class NodeProxyService {
     wsHub,
     notificationBus,
     autoRegisterRetryMs = DEFAULT_AUTO_REGISTER_RETRY_MS,
+    pairPollIntervalMs = DEFAULT_PAIR_POLL_INTERVAL_MS,
     nowFn = () => Date.now(),
   }: {
     db: DashboardDatabase;
@@ -115,6 +182,7 @@ export class NodeProxyService {
     wsHub?: WsHub;
     notificationBus?: NotificationBus;
     autoRegisterRetryMs?: number;
+    pairPollIntervalMs?: number;
     nowFn?: () => number;
   }) {
     this.db = db;
@@ -123,6 +191,7 @@ export class NodeProxyService {
     this.wsHub = wsHub;
     this.notificationBus = notificationBus;
     this.autoRegisterRetryMs = autoRegisterRetryMs;
+    this.pairPollIntervalMs = pairPollIntervalMs;
     this.nowFn = nowFn;
     this.resumePendingAutoRegisterIfNeeded();
   }
@@ -132,6 +201,12 @@ export class NodeProxyService {
     if (this.autoRegisterTimer) {
       clearTimeout(this.autoRegisterTimer);
       this.autoRegisterTimer = null;
+    }
+    for (const session of this.outgoingPairSessions.values()) {
+      if (session.timer) {
+        clearTimeout(session.timer);
+        session.timer = null;
+      }
     }
   }
 
@@ -195,6 +270,22 @@ export class NodeProxyService {
       const envDigest = sha256Buffer(this.remoteNodeTokenEnv);
       if (crypto.timingSafeEqual(candidateDigest, envDigest)) {
         return true;
+      }
+    }
+
+    const controllers = this.readPairedControllers();
+    for (const ctrl of controllers) {
+      if (!ctrl.tokenHash || ctrl.tokenHash.length !== 64) continue;
+      try {
+        const expectedBuf = Buffer.from(ctrl.tokenHash, 'hex');
+        if (
+          expectedBuf.length === candidateDigest.length &&
+          crypto.timingSafeEqual(candidateDigest, expectedBuf)
+        ) {
+          return true;
+        }
+      } catch {
+        // Ignore malformed hex digest
       }
     }
 
@@ -326,6 +417,17 @@ export class NodeProxyService {
     const ok = this.db.deleteRemoteNode(cleanId);
     if (!ok) {
       throw makeError('ไม่พบเครื่องลูกที่ระบุ', 404);
+    }
+    const machineMap = this.readMachineMap();
+    let changed = false;
+    for (const [mId, nId] of Object.entries(machineMap)) {
+      if (nId === cleanId) {
+        delete machineMap[mId];
+        changed = true;
+      }
+    }
+    if (changed) {
+      this.saveMachineMap(machineMap);
     }
     return true;
   }
@@ -494,7 +596,7 @@ export class NodeProxyService {
       return Response.json(
         {
           success: false,
-          error: `ไม่สามารถเชื่อมต่อเครื่อง "${node.name}" ได้ (เครื่องอาจปิดอยู่หรือ Tailscale หลุด)`,
+          error: `ไม่สามารถเชื่อมต่อเครื่อง "${node.name}" ได้ (เครื่องอาจปิดอยู่หรือ Radmin VPN / LAN หลุด)`,
         },
         { status: 502 },
       );
@@ -957,6 +1059,875 @@ export class NodeProxyService {
       return false;
     } finally {
       this.autoRegisterInFlight = false;
+    }
+  }
+
+  private readPairedControllers(): StoredPairedControllerRecord[] {
+    const entry = this.db.getAppSetting(PAIRED_CONTROLLER_TOKENS_KEY);
+    if (!entry?.value) return [];
+    try {
+      const parsed = JSON.parse(entry.value) as unknown;
+      if (!Array.isArray(parsed)) return [];
+      return parsed.filter(
+        (item): item is StoredPairedControllerRecord =>
+          Boolean(item) &&
+          typeof item === 'object' &&
+          typeof (item as StoredPairedControllerRecord).id === 'string' &&
+          typeof (item as StoredPairedControllerRecord).ownerMachineId === 'string' &&
+          typeof (item as StoredPairedControllerRecord).tokenHash === 'string',
+      );
+    } catch {
+      return [];
+    }
+  }
+
+  private writePairedControllers(
+    records: StoredPairedControllerRecord[],
+  ): void {
+    this.db.setAppSetting(
+      PAIRED_CONTROLLER_TOKENS_KEY,
+      JSON.stringify(records),
+    );
+  }
+
+  private upsertPairedController(
+    ownerMachineId: string,
+    ownerName: string,
+    tokenHash: string,
+  ): PairedControllerSummary {
+    const list = this.readPairedControllers();
+    const nowIso = new Date(this.nowFn()).toISOString();
+    const idx = list.findIndex((c) => c.ownerMachineId === ownerMachineId);
+
+    let saved: StoredPairedControllerRecord;
+    if (idx >= 0) {
+      saved = {
+        ...list[idx],
+        ownerName,
+        tokenHash,
+        createdAt: nowIso,
+      };
+      list[idx] = saved;
+    } else {
+      saved = {
+        id: crypto.randomUUID(),
+        ownerMachineId,
+        ownerName,
+        tokenHash,
+        createdAt: nowIso,
+      };
+      list.push(saved);
+    }
+    this.writePairedControllers(list);
+    return {
+      id: saved.id,
+      ownerMachineId: saved.ownerMachineId,
+      ownerName: saved.ownerName,
+      createdAt: saved.createdAt,
+    };
+  }
+
+  listPairedControllers(): PairedControllerSummary[] {
+    return this.readPairedControllers().map((c) => ({
+      id: c.id,
+      ownerMachineId: c.ownerMachineId,
+      ownerName: c.ownerName,
+      createdAt: c.createdAt,
+    }));
+  }
+
+  revokePairedController(controllerId: string): boolean {
+    const cleanId = String(controllerId || '').trim();
+    if (!cleanId) return false;
+    const list = this.readPairedControllers();
+    const next = list.filter((c) => c.id !== cleanId);
+    if (next.length === list.length) return false;
+    this.writePairedControllers(next);
+    return true;
+  }
+
+  isPairingOpen(): boolean {
+    const entry = this.db.getAppSetting(DISCOVERY_PAIRING_OPEN_KEY);
+    return entry?.value !== '0';
+  }
+
+  setPairingOpen(open: boolean): boolean {
+    const val = Boolean(open);
+    this.db.setAppSetting(DISCOVERY_PAIRING_OPEN_KEY, val ? '1' : '0');
+    return val;
+  }
+
+  getPairedNodeIdByMachineId(machineId: string): string | null {
+    const clean = String(machineId || '').trim();
+    if (!clean) return null;
+    const map = this.readMachineMap();
+    const nodeId = map[clean];
+    if (!nodeId) return null;
+    const node = this.db.getRemoteNodeSummaryById(nodeId);
+    return node ? node.id : null;
+  }
+
+  private checkSlidingWindowRateLimit(
+    store: Map<string, number[]>,
+    key: string,
+    maxAttempts: number,
+    windowMs: number,
+    errorMessage: string,
+  ): void {
+    const now = this.nowFn();
+    const prev = store.get(key) || [];
+    const recent = prev.filter((ts) => now - ts < windowMs);
+    if (recent.length >= maxAttempts) {
+      store.set(key, recent);
+      throw makeError(errorMessage, 429);
+    }
+    recent.push(now);
+    store.set(key, recent);
+  }
+
+  private isRateLimitedWithoutIncrement(
+    store: Map<string, number[]>,
+    key: string,
+    maxAttempts: number,
+    windowMs: number,
+  ): boolean {
+    const now = this.nowFn();
+    const prev = store.get(key) || [];
+    const recent = prev.filter((ts) => now - ts < windowMs);
+    if (recent.length !== prev.length) {
+      if (recent.length === 0) store.delete(key);
+      else store.set(key, recent);
+    }
+    return recent.length >= maxAttempts;
+  }
+
+  private recordRateLimitFailure(
+    store: Map<string, number[]>,
+    key: string,
+    windowMs: number,
+  ): void {
+    const now = this.nowFn();
+    const prev = store.get(key) || [];
+    const recent = prev.filter((ts) => now - ts < windowMs);
+    recent.push(now);
+    store.set(key, recent);
+  }
+
+  private toPublicIncomingPairRequest(
+    rec: InternalIncomingPairRequest,
+  ): IncomingPairRequest {
+    return {
+      requestId: rec.requestId,
+      requesterMachineId: rec.requesterMachineId,
+      requesterName: rec.requesterName,
+      requesterIp: rec.requesterIp,
+      confirmCode: rec.confirmCode,
+      status: rec.status,
+      createdAt: new Date(rec.createdAt).toISOString(),
+      expiresAt: new Date(rec.expiresAt).toISOString(),
+    };
+  }
+
+  private cleanupIncomingPairRequests(): void {
+    const now = this.nowFn();
+    for (const [id, rec] of this.incomingPairRequests.entries()) {
+      if (rec.status === 'pending' && now >= rec.expiresAt) {
+        rec.status = 'expired';
+        rec.issuedToken = undefined;
+        this.wsHub?.broadcastToRole('owner', {
+          type: 'pair:resolved',
+          requestId: rec.requestId,
+          status: 'expired',
+        });
+      }
+      if (
+        rec.status !== 'pending' &&
+        now - Math.max(rec.expiresAt, rec.createdAt) > PAIR_RESOLVED_RETENTION_MS
+      ) {
+        this.incomingPairRequests.delete(id);
+      }
+    }
+  }
+
+  createIncomingPairRequest(
+    input: { requesterMachineId?: unknown; requesterName?: unknown },
+    peerIp = 'unknown',
+    peerName = 'Node',
+  ): {
+    requestId: string;
+    pollSecret: string;
+    confirmCode: string;
+    peerName: string;
+    peerMachineId: string;
+    expiresAt: string;
+  } {
+    this.checkSlidingWindowRateLimit(
+      this.pairRequestAttemptsByIp,
+      String(peerIp || 'unknown'),
+      PAIR_MAX_ATTEMPTS_PER_IP,
+      PAIR_RATE_WINDOW_MS,
+      'คำขอจับคู่มากเกินกำหนด กรุณารอสักครู่แล้วลองใหม่',
+    );
+
+    if (!this.isPairingOpen()) {
+      throw makeError('เครื่องนี้ปิดรับคำขอจับคู่อยู่', 403);
+    }
+
+    this.cleanupIncomingPairRequests();
+
+    let pendingCount = 0;
+    for (const rec of this.incomingPairRequests.values()) {
+      if (rec.status === 'pending') pendingCount += 1;
+    }
+    if (pendingCount >= PAIR_MAX_PENDING) {
+      throw makeError(
+        'มีคำขอจับคู่ค้างอยู่ครบจำนวนสูงสุดแล้ว กรุณาอนุมัติหรือรอสักครู่',
+        429,
+      );
+    }
+
+    const requesterName = this.sanitizeName(input.requesterName);
+    const requesterMachineId = String(input.requesterMachineId ?? '')
+      .trim()
+      .replace(/[^a-zA-Z0-9_.:-]/g, '')
+      .slice(0, 64);
+    if (!requesterMachineId || requesterMachineId.length < 4) {
+      throw makeError('requesterMachineId ไม่ถูกต้อง', 400);
+    }
+
+    const selfMachineId = this.getOrCreateMachineId();
+    if (requesterMachineId === selfMachineId) {
+      throw makeError('ไม่สามารถจับคู่กับเครื่องตัวเองได้', 400);
+    }
+
+    const cleanPeerName =
+      String(peerName ?? '')
+        .replace(/[\r\n\0\x00-\x1f\x7f]/g, ' ')
+        .trim()
+        .slice(0, 60) || 'Node';
+
+    const now = this.nowFn();
+    const expiresAt = now + PAIR_REQUEST_TTL_MS;
+    const requestId = crypto.randomUUID();
+    const pollSecret = crypto.randomBytes(24).toString('base64url');
+    const confirmCode = String(crypto.randomInt(1000, 10000));
+
+    const rec: InternalIncomingPairRequest = {
+      requestId,
+      requesterMachineId,
+      requesterName,
+      requesterIp: String(peerIp || 'unknown'),
+      peerName: cleanPeerName,
+      peerMachineId: selfMachineId,
+      confirmCode,
+      pollSecret,
+      status: 'pending',
+      createdAt: now,
+      expiresAt,
+      delivered: false,
+    };
+    this.incomingPairRequests.set(requestId, rec);
+
+    const publicReq = this.toPublicIncomingPairRequest(rec);
+    this.wsHub?.broadcastToRole('owner', {
+      type: 'pair:request',
+      request: publicReq,
+    });
+    this.notificationBus?.push(
+      'info',
+      'มีคำขอจับคู่เครื่องใหม่',
+      `เครื่อง "${requesterName}" (${rec.requesterIp}) ขอจับคู่ (รหัสยืนยัน: ${confirmCode})`,
+    );
+
+    return {
+      requestId,
+      pollSecret,
+      confirmCode,
+      peerName: cleanPeerName,
+      peerMachineId: selfMachineId,
+      expiresAt: publicReq.expiresAt,
+    };
+  }
+
+  listIncomingPairRequests(): IncomingPairRequest[] {
+    this.cleanupIncomingPairRequests();
+    const out: IncomingPairRequest[] = [];
+    for (const rec of this.incomingPairRequests.values()) {
+      if (rec.status === 'pending' && this.nowFn() < rec.expiresAt) {
+        out.push(this.toPublicIncomingPairRequest(rec));
+      }
+    }
+    return out;
+  }
+
+  approveIncomingPairRequest(requestId: string): {
+    request: IncomingPairRequest;
+    controller: PairedControllerSummary;
+  } {
+    this.cleanupIncomingPairRequests();
+    const rec = this.incomingPairRequests.get(String(requestId || '').trim());
+    if (!rec) {
+      throw makeError('ไม่พบคำขอจับคู่ที่ระบุ', 404);
+    }
+    if (rec.status === 'expired') {
+      throw makeError('คำขอจับคู่นี้หมดอายุแล้ว', 410);
+    }
+    if (rec.status !== 'pending') {
+      throw makeError('คำขอจับคู่นี้ถูกดำเนินการไปแล้ว', 409);
+    }
+
+    const nodeToken = crypto.randomBytes(32).toString('hex');
+    const controller = this.upsertPairedController(
+      rec.requesterMachineId,
+      rec.requesterName,
+      sha256Hex(nodeToken),
+    );
+
+    rec.issuedToken = nodeToken;
+    rec.status = 'approved';
+    rec.delivered = false;
+
+    const publicReq = this.toPublicIncomingPairRequest(rec);
+    this.wsHub?.broadcastToRole('owner', {
+      type: 'pair:resolved',
+      requestId: rec.requestId,
+      status: 'approved',
+    });
+
+    return { request: publicReq, controller };
+  }
+
+  rejectIncomingPairRequest(requestId: string): IncomingPairRequest {
+    this.cleanupIncomingPairRequests();
+    const rec = this.incomingPairRequests.get(String(requestId || '').trim());
+    if (!rec) {
+      throw makeError('ไม่พบคำขอจับคู่ที่ระบุ', 404);
+    }
+    if (rec.status === 'expired') {
+      throw makeError('คำขอจับคู่นี้หมดอายุแล้ว', 410);
+    }
+    if (rec.status !== 'pending') {
+      throw makeError('คำขอจับคู่นี้ถูกดำเนินการไปแล้ว', 409);
+    }
+
+    rec.status = 'rejected';
+    rec.issuedToken = undefined;
+
+    const publicReq = this.toPublicIncomingPairRequest(rec);
+    this.wsHub?.broadcastToRole('owner', {
+      type: 'pair:resolved',
+      requestId: rec.requestId,
+      status: 'rejected',
+    });
+
+    return publicReq;
+  }
+
+  pollIncomingPairStatus(
+    requestId: string,
+    pollSecret: string,
+    clientIp = 'unknown',
+  ):
+    | { status: 'pending'; expiresAt: string }
+    | { status: 'rejected' }
+    | { status: 'expired' }
+    | { status: 'consumed' }
+    | {
+        status: 'approved';
+        nodeToken: string;
+        peerName: string;
+        peerMachineId: string;
+      } {
+    const ipKey = String(clientIp || 'unknown');
+    if (
+      this.isRateLimitedWithoutIncrement(
+        this.pairPollFailuresByIp,
+        ipKey,
+        PAIR_MAX_ATTEMPTS_PER_IP,
+        PAIR_RATE_WINDOW_MS,
+      )
+    ) {
+      throw makeError(
+        'ตรวจสอบสถานะจับคู่ผิดพลาดหลายครั้ง กรุณารอสักครู่แล้วลองใหม่',
+        429,
+      );
+    }
+
+    this.cleanupIncomingPairRequests();
+    const rec = this.incomingPairRequests.get(String(requestId || '').trim());
+    if (!rec) {
+      this.recordRateLimitFailure(
+        this.pairPollFailuresByIp,
+        ipKey,
+        PAIR_RATE_WINDOW_MS,
+      );
+      throw makeError('ไม่พบคำขอจับคู่ที่ระบุ', 404);
+    }
+
+    const candidateSecret = String(pollSecret || '').trim();
+    if (
+      !candidateSecret ||
+      !crypto.timingSafeEqual(
+        sha256Buffer(candidateSecret),
+        sha256Buffer(rec.pollSecret),
+      )
+    ) {
+      this.recordRateLimitFailure(
+        this.pairPollFailuresByIp,
+        ipKey,
+        PAIR_RATE_WINDOW_MS,
+      );
+      throw makeError('รหัสตรวจสอบคำขอจับคู่ไม่ถูกต้อง', 401);
+    }
+
+    if (rec.status === 'expired') {
+      return { status: 'expired' };
+    }
+    if (rec.status === 'pending') {
+      return {
+        status: 'pending',
+        expiresAt: new Date(rec.expiresAt).toISOString(),
+      };
+    }
+    if (rec.status === 'rejected') {
+      return { status: 'rejected' };
+    }
+
+    if (!rec.delivered && rec.issuedToken) {
+      rec.delivered = true;
+      const nodeToken = rec.issuedToken;
+      rec.issuedToken = undefined;
+      return {
+        status: 'approved',
+        nodeToken,
+        peerName: rec.peerName,
+        peerMachineId: rec.peerMachineId,
+      };
+    }
+
+    return { status: 'consumed' };
+  }
+
+  private toPublicOutgoingPairSession(
+    session: InternalOutgoingPairSession,
+  ): OutgoingPairSession {
+    return {
+      sessionId: session.sessionId,
+      requestId: session.requestId,
+      peerMachineId: session.peerMachineId,
+      peerName: session.peerName,
+      baseUrl: session.baseUrl,
+      confirmCode: session.confirmCode,
+      status: session.status,
+      error: session.error,
+      nodeId: session.nodeId,
+      createdAt: session.createdAt,
+      expiresAt: session.expiresAt,
+    };
+  }
+
+  private scheduleOutgoingPoll(sessionId: string): void {
+    if (this.closed) return;
+    const session = this.outgoingPairSessions.get(sessionId);
+    if (!session || session.status !== 'pending') return;
+    if (session.timer) {
+      clearTimeout(session.timer);
+      session.timer = null;
+    }
+    session.timer = setTimeout(() => {
+      session.timer = null;
+      void this.pollOutgoingPairSessionOnce(sessionId);
+    }, this.pairPollIntervalMs);
+    if (typeof session.timer.unref === 'function') {
+      session.timer.unref();
+    }
+  }
+
+  private async pollOutgoingPairSessionOnce(sessionId: string): Promise<void> {
+    if (this.closed) return;
+    const session = this.outgoingPairSessions.get(sessionId);
+    if (!session || session.status !== 'pending' || session.inFlight) return;
+
+    const expiresMs = Date.parse(session.expiresAt);
+    if (Number.isFinite(expiresMs) && this.nowFn() >= expiresMs) {
+      session.status = 'expired';
+      session.pollSecret = '';
+      this.wsHub?.broadcastToRole('owner', {
+        type: 'pair:outgoing',
+        session: this.toPublicOutgoingPairSession(session),
+      });
+      return;
+    }
+
+    session.inFlight = true;
+    try {
+      const res = await this.fetchImpl(
+        `${session.baseUrl}/api/pair/status/${encodeURIComponent(session.requestId)}`,
+        {
+          method: 'GET',
+          headers: { 'X-Pair-Secret': session.pollSecret },
+          redirect: 'manual',
+          signal: AbortSignal.timeout(5000),
+        },
+      );
+
+      if (session.status !== 'pending' || this.closed) return;
+
+      const data = (await res.json().catch(() => ({}))) as {
+        status?: string;
+        nodeToken?: string;
+        peerName?: string;
+        peerMachineId?: string;
+        error?: string;
+      };
+
+      if (!res.ok) {
+        if (res.status === 401 || res.status === 404) {
+          session.status = 'error';
+          session.error =
+            data.error || `เครื่องปลายทางตอบกลับ HTTP ${res.status}`;
+          session.pollSecret = '';
+          this.wsHub?.broadcastToRole('owner', {
+            type: 'pair:outgoing',
+            session: this.toPublicOutgoingPairSession(session),
+          });
+          return;
+        }
+        this.scheduleOutgoingPoll(sessionId);
+        return;
+      }
+
+      if (data.status === 'pending') {
+        this.scheduleOutgoingPoll(sessionId);
+        return;
+      }
+
+      if (data.status === 'rejected' || data.status === 'expired') {
+        session.status = data.status;
+        session.pollSecret = '';
+        this.wsHub?.broadcastToRole('owner', {
+          type: 'pair:outgoing',
+          session: this.toPublicOutgoingPairSession(session),
+        });
+        return;
+      }
+
+      if (data.status === 'approved' && data.nodeToken) {
+        session.pollSecret = '';
+        const tokenSecret = this.validateTokenSecret(data.nodeToken, true)!;
+        const resolvedMachineId = String(
+          data.peerMachineId || session.peerMachineId || '',
+        ).trim();
+        if (resolvedMachineId) {
+          session.peerMachineId = resolvedMachineId;
+        }
+        const resolvedName = data.peerName
+          ? this.sanitizeName(data.peerName)
+          : session.peerName;
+        session.peerName = resolvedName;
+
+        const machineMap = this.readMachineMap();
+        const existingNodes = this.db.listRemoteNodes();
+        let matched: RemoteNodeSummary | undefined;
+        if (resolvedMachineId && machineMap[resolvedMachineId]) {
+          matched = existingNodes.find(
+            (n) => n.id === machineMap[resolvedMachineId],
+          );
+        }
+        if (!matched) {
+          matched = existingNodes.find(
+            (n) => n.baseUrl.toLowerCase() === session.baseUrl.toLowerCase(),
+          );
+        }
+        if (!matched) {
+          matched = existingNodes.find(
+            (n) => n.name.toLowerCase() === resolvedName.toLowerCase(),
+          );
+        }
+
+        let node: RemoteNodeSummary;
+        let action: 'registered' | 'updated';
+        if (matched) {
+          const updated = this.db.updateRemoteNode(matched.id, {
+            name: resolvedName,
+            baseUrl: session.baseUrl,
+            tokenSecret,
+            enabled: true,
+          });
+          if (!updated) {
+            throw makeError('ไม่สามารถอัปเดตข้อมูลเครื่องลูกได้', 500);
+          }
+          node = updated;
+          action = 'updated';
+        } else {
+          node = this.db.createRemoteNode({
+            name: resolvedName,
+            baseUrl: session.baseUrl,
+            tokenSecret,
+            enabled: true,
+          });
+          action = 'registered';
+        }
+
+        if (resolvedMachineId) {
+          machineMap[resolvedMachineId] = node.id;
+          this.saveMachineMap(machineMap);
+        }
+
+        session.status = 'approved';
+        session.nodeId = node.id;
+
+        const probed = await this.probeNodeWithSecret({
+          ...node,
+          tokenSecret,
+        }).catch(() => node);
+
+        this.wsHub?.broadcastToRole('owner', {
+          type: 'nodes:updated',
+          action,
+          node: probed,
+        });
+        this.wsHub?.broadcastToRole('owner', {
+          type: 'pair:outgoing',
+          session: this.toPublicOutgoingPairSession(session),
+        });
+        this.notificationBus?.push(
+          'info',
+          'จับคู่เครื่องลูกสำเร็จ',
+          `เชื่อมต่อเครื่อง "${node.name}" (${node.baseUrl}) เรียบร้อยแล้ว`,
+        );
+        return;
+      }
+
+      session.status = 'error';
+      session.error = 'คำตอบจากเครื่องปลายทางไม่สมบูรณ์';
+      session.pollSecret = '';
+      this.wsHub?.broadcastToRole('owner', {
+        type: 'pair:outgoing',
+        session: this.toPublicOutgoingPairSession(session),
+      });
+    } catch (err) {
+      if (session.status !== 'pending' || this.closed) return;
+      const expiresMsNow = Date.parse(session.expiresAt);
+      if (Number.isFinite(expiresMsNow) && this.nowFn() >= expiresMsNow) {
+        session.status = 'expired';
+        session.error =
+          err instanceof Error ? err.message : 'หมดเวลายืนยันการจับคู่';
+        session.pollSecret = '';
+        this.wsHub?.broadcastToRole('owner', {
+          type: 'pair:outgoing',
+          session: this.toPublicOutgoingPairSession(session),
+        });
+      } else {
+        this.scheduleOutgoingPoll(sessionId);
+      }
+    } finally {
+      session.inFlight = false;
+    }
+  }
+
+  async initiatePairing({
+    baseUrl,
+    name,
+    machineId,
+    selfName,
+    selfMachineId,
+  }: {
+    baseUrl: unknown;
+    name?: unknown;
+    machineId?: unknown;
+    selfName: string;
+    selfMachineId: string;
+  }): Promise<OutgoingPairSession> {
+    const cleanBaseUrl = this.validateBaseUrl(baseUrl);
+    const cleanSelfName = this.sanitizeName(selfName || 'Owner');
+    const cleanTargetMachineId = machineId
+      ? String(machineId).trim().slice(0, 64)
+      : null;
+
+    if (cleanTargetMachineId && cleanTargetMachineId === selfMachineId) {
+      throw makeError('ไม่สามารถจับคู่กับเครื่องตัวเองได้', 400);
+    }
+
+    let res: Response;
+    try {
+      res = await this.fetchImpl(`${cleanBaseUrl}/api/pair/request`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          requesterMachineId: selfMachineId,
+          requesterName: cleanSelfName,
+        }),
+        redirect: 'manual',
+        signal: AbortSignal.timeout(5000),
+      });
+    } catch (err) {
+      throw makeError(
+        `ไม่สามารถติดต่อเครื่องปลายทางได้ (${err instanceof Error ? err.message : 'connection error'})`,
+        502,
+      );
+    }
+
+    const data = (await res.json().catch(() => ({}))) as {
+      requestId?: string;
+      pollSecret?: string;
+      confirmCode?: string;
+      peerName?: string;
+      peerMachineId?: string;
+      expiresAt?: string;
+      error?: string;
+    };
+
+    if (!res.ok) {
+      throw makeError(
+        data.error || `เครื่องปลายทางปฏิเสธคำขอ (HTTP ${res.status})`,
+        res.status >= 400 && res.status < 600 ? res.status : 502,
+      );
+    }
+
+    if (
+      !data.requestId ||
+      !data.pollSecret ||
+      !data.confirmCode ||
+      !data.expiresAt
+    ) {
+      throw makeError('ข้อมูลตอบกลับการจับคู่ไม่สมบูรณ์', 502);
+    }
+
+    const peerMachineId = data.peerMachineId
+      ? String(data.peerMachineId).trim()
+      : cleanTargetMachineId;
+    if (peerMachineId && peerMachineId === selfMachineId) {
+      throw makeError('ไม่สามารถจับคู่กับเครื่องตัวเองได้', 400);
+    }
+
+    const peerName = data.peerName
+      ? this.sanitizeName(data.peerName)
+      : name
+        ? this.sanitizeName(name)
+        : cleanBaseUrl;
+
+    const sessionId = crypto.randomUUID();
+    const session: InternalOutgoingPairSession = {
+      sessionId,
+      requestId: String(data.requestId),
+      peerMachineId: peerMachineId || null,
+      peerName,
+      baseUrl: cleanBaseUrl,
+      confirmCode: String(data.confirmCode),
+      pollSecret: String(data.pollSecret),
+      status: 'pending',
+      error: null,
+      nodeId: null,
+      createdAt: new Date(this.nowFn()).toISOString(),
+      expiresAt: String(data.expiresAt),
+      timer: null,
+      inFlight: false,
+    };
+
+    this.outgoingPairSessions.set(sessionId, session);
+    const publicSession = this.toPublicOutgoingPairSession(session);
+    this.wsHub?.broadcastToRole('owner', {
+      type: 'pair:outgoing',
+      session: publicSession,
+    });
+    this.scheduleOutgoingPoll(sessionId);
+
+    return publicSession;
+  }
+
+  listOutgoingPairSessions(): OutgoingPairSession[] {
+    const now = this.nowFn();
+    const out: OutgoingPairSession[] = [];
+    for (const [id, session] of this.outgoingPairSessions.entries()) {
+      if (session.status !== 'pending') {
+        const createdMs = Date.parse(session.createdAt);
+        if (
+          Number.isFinite(createdMs) &&
+          now - createdMs > PAIR_RESOLVED_RETENTION_MS
+        ) {
+          this.outgoingPairSessions.delete(id);
+          continue;
+        }
+      }
+      out.push(this.toPublicOutgoingPairSession(session));
+    }
+    return out;
+  }
+
+  cancelOutgoingPairSession(sessionId: string): boolean {
+    const cleanId = String(sessionId || '').trim();
+    const session = this.outgoingPairSessions.get(cleanId);
+    if (!session) return false;
+    if (session.timer) {
+      clearTimeout(session.timer);
+      session.timer = null;
+    }
+    session.pollSecret = '';
+    this.outgoingPairSessions.delete(cleanId);
+    return true;
+  }
+
+  async tryUpdatePairedNodeBaseUrl(
+    machineId: string,
+    candidateBaseUrl: string,
+  ): Promise<boolean> {
+    const cleanMachineId = String(machineId || '').trim();
+    if (!cleanMachineId) return false;
+
+    const machineMap = this.readMachineMap();
+    const nodeId = machineMap[cleanMachineId];
+    if (!nodeId) return false;
+
+    const node = this.db.getRemoteNodeWithSecret(nodeId);
+    if (!node || !node.enabled) return false;
+
+    let cleanCandidateUrl: string;
+    try {
+      cleanCandidateUrl = this.validateBaseUrl(candidateBaseUrl);
+    } catch {
+      return false;
+    }
+
+    if (node.baseUrl.toLowerCase() === cleanCandidateUrl.toLowerCase()) {
+      return false;
+    }
+
+    const now = this.nowFn();
+    const lastAttempt =
+      this.lastIpUpdateAttemptByMachine.get(cleanMachineId) ?? 0;
+    if (now - lastAttempt < IP_UPDATE_THROTTLE_MS) {
+      return false;
+    }
+    this.lastIpUpdateAttemptByMachine.set(cleanMachineId, now);
+
+    try {
+      const res = await this.fetchImpl(
+        `${cleanCandidateUrl}/api/servers/status-all`,
+        {
+          method: 'GET',
+          headers: { 'X-Node-Token': node.tokenSecret },
+          redirect: 'manual',
+          signal: AbortSignal.timeout(PROBE_TIMEOUT_MS),
+        },
+      );
+      if (res.status !== 200) {
+        return false;
+      }
+
+      const updated = this.db.updateRemoteNode(node.id, {
+        baseUrl: cleanCandidateUrl,
+      });
+      if (!updated) return false;
+
+      this.wsHub?.broadcastToRole('owner', {
+        type: 'nodes:updated',
+        action: 'updated',
+        node: updated,
+      });
+      return true;
+    } catch {
+      return false;
     }
   }
 }

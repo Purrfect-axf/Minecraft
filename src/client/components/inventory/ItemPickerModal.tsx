@@ -111,7 +111,7 @@ export function ItemPickerModal({
         }}
       >
         <div className="modal-box max-w-3xl p-5 overflow-hidden">
-          <div className="flex items-center justify-between gap-3 pb-3 border-b border-slate-800">
+          <div className="flex items-center justify-between gap-3 pb-3 border-b border-[var(--border-default)]">
             <div className="min-w-0">
               <h2 id="item-picker-title" className="text-base font-semibold m-0 truncate">
                 เสกไอเทมให้ {playerName}
@@ -145,7 +145,7 @@ export function ItemPickerModal({
                 className="input pl-9"
                 value={query}
                 onChange={(e) => setQuery(e.target.value)}
-                placeholder="ค้นหาชื่อไทย/อังกฤษ หรือพิมพ์ ID เช่น diamond_sword, ดาบเพชร, elytra..."
+                placeholder="ค้นหาชื่อไอเทม หรือ ID..."
               />
             </div>
 
@@ -161,7 +161,7 @@ export function ItemPickerModal({
                     className={`px-2.5 py-1.5 rounded-full text-xs font-medium whitespace-nowrap border transition-colors ${
                       active
                         ? 'border-emerald-400/70 bg-emerald-500/20 text-emerald-200'
-                        : 'border-slate-700 bg-[#0d1218] text-slate-300 hover:border-slate-500'
+                        : 'border-[var(--border-default)] bg-[var(--bg-input)] text-slate-300 hover:border-slate-500'
                     }`}
                   >
                     {cat.label}
@@ -178,13 +178,13 @@ export function ItemPickerModal({
                 className={`w-full flex items-center justify-between gap-3 rounded-lg border px-3 py-2.5 text-left transition-colors ${
                   selectedId === trimmedQuery
                     ? 'border-emerald-400 bg-emerald-500/15'
-                    : 'border-sky-500/50 bg-sky-950/25 hover:border-sky-400'
+                    : 'border-blue-500/50 bg-blue-950/25 hover:border-blue-400'
                 }`}
               >
                 <div className="flex items-center gap-2.5 min-w-0">
                   <MinecraftItemIcon itemId={trimmedQuery} size={28} />
                   <div className="min-w-0">
-                    <div className="text-xs font-semibold text-sky-200 truncate">
+                    <div className="text-xs font-semibold text-blue-200 truncate">
                       ใช้รหัสที่พิมพ์เอง: &quot;{trimmedQuery}&quot;
                     </div>
                     <div className="text-[11px] text-slate-400">
@@ -200,7 +200,7 @@ export function ItemPickerModal({
 
             {/* Curated Item Grid */}
             {filteredItems.length === 0 ? (
-              <div className="rounded-lg border border-slate-800 bg-[#0d1218] p-6 text-center text-xs text-slate-400 space-y-1">
+              <div className="rounded-lg border border-[var(--border-default)] bg-[var(--bg-input)] p-6 text-center text-xs text-slate-400 space-y-1">
                 <div>ไม่พบไอเทมในรายการแนะนำสำหรับ &quot;{query.trim()}&quot;</div>
                 {trimmedQuery && !customValid ? (
                   <div className="text-amber-300">
@@ -221,7 +221,7 @@ export function ItemPickerModal({
                       className={`rounded-md border p-2 flex flex-col items-center justify-center gap-1 text-center transition-colors ${
                         isSel
                           ? 'border-emerald-400 bg-emerald-500/15 ring-1 ring-emerald-400/50'
-                          : 'border-slate-800 bg-[#0d1218] hover:border-slate-600'
+                          : 'border-[var(--border-default)] bg-[var(--bg-input)] hover:border-slate-600'
                       }`}
                     >
                       <MinecraftItemIcon itemId={item.id} size={32} />
@@ -238,7 +238,7 @@ export function ItemPickerModal({
             )}
 
             {/* Selected Preview + Count Stepper + Enchant toggle */}
-            <div className="rounded-lg border border-slate-800 bg-[#0d1218] p-3 space-y-3">
+            <div className="rounded-lg border border-[var(--border-default)] bg-[var(--bg-input)] p-3 space-y-3">
               <div className="flex flex-wrap items-center justify-between gap-3">
                 <div className="flex items-center gap-2.5 min-w-0">
                   <MinecraftItemIcon itemId={selectedId} size={32} />
@@ -312,7 +312,7 @@ export function ItemPickerModal({
             </div>
           </div>
 
-          <div className="flex flex-wrap items-center justify-between gap-2 pt-3 mt-3 border-t border-slate-800">
+          <div className="flex flex-wrap items-center justify-between gap-2 pt-3 mt-3 border-t border-[var(--border-default)]">
             <div className="text-xs text-slate-400 truncate">
               ยืนยันเสก <strong className="text-slate-200">{displaySelectedId}</strong> x
               <strong className="text-amber-300 tabular-nums">{safeCount}</strong>
@@ -337,12 +337,12 @@ export function ItemPickerModal({
                 {configureEnchant ? (
                   <>
                     <Icons.Sparkles size={14} />
-                    <span>ถัดไป: ตั้งชื่อ &amp; Enchant...</span>
+                    <span>ถัดไป: Enchant</span>
                   </>
                 ) : (
                   <>
                     <Icons.Plus size={14} />
-                    <span>เสกไอเทมนี้</span>
+                    <span>เสกไอเทม</span>
                   </>
                 )}
               </TactileButton>

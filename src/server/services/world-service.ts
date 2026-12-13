@@ -166,7 +166,7 @@ export class WorldService {
   private readonly processManager: ProcessManager;
   private readonly rconService: RconService;
   private readonly backupService: BackupService;
-  private readonly maxUploadBytes: number;
+  private maxUploadBytes: number;
 
   constructor({
     serverPaths,
@@ -186,6 +186,12 @@ export class WorldService {
     this.rconService = rconService;
     this.backupService = backupService;
     this.maxUploadBytes = maxUploadBytes;
+  }
+
+  setMaxUploadBytes(bytes: number): void {
+    if (Number.isFinite(bytes) && bytes > 0) {
+      this.maxUploadBytes = bytes;
+    }
   }
 
   private assertServerExists(serverName: string): string {

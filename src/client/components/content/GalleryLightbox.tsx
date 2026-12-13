@@ -105,10 +105,10 @@ export function GalleryLightbox({
           <img
             src={safeSrc}
             alt={current.title || `ภาพประกอบที่ ${index + 1}`}
-            className="max-h-[76vh] max-w-[78vw] sm:max-w-[82vw] object-contain rounded-lg border border-slate-700/70 bg-[#070a0e]"
+            className="max-h-[76vh] max-w-[78vw] sm:max-w-[82vw] object-contain rounded-lg border border-[var(--border-default)] bg-[var(--bg-terminal)]"
           />
         ) : (
-          <div className="px-6 py-12 rounded-lg border border-slate-700 bg-[#0d1218] text-xs text-slate-400">
+          <div className="px-6 py-12 rounded-lg border border-[var(--border-default)] bg-[var(--bg-input)] text-xs text-slate-400">
             ไม่สามารถแสดงรูปภาพจาก URL ที่ไม่อนุญาต
           </div>
         )}

@@ -23,10 +23,10 @@ const CLEANUP_ROWS: ReadonlyArray<{
   target: EntityCleanupTarget;
   label: string;
 }> = [
-  { target: 'items', label: 'ไอเทมตกพื้น (Dropped Items)' },
-  { target: 'xp_orbs', label: 'ลูกแก้ว XP (XP Orbs)' },
-  { target: 'arrows', label: 'ลูกธนูค้างฉาก (Arrows)' },
-  { target: 'unnamed_hostiles', label: 'มอนสเตอร์ไร้ชื่อ (Unnamed Hostiles)' },
+  { target: 'items', label: 'ไอเทมตกพื้น' },
+  { target: 'xp_orbs', label: 'ลูกแก้ว XP' },
+  { target: 'arrows', label: 'ลูกธนูค้าง' },
+  { target: 'unnamed_hostiles', label: 'มอนสเตอร์ไร้ชื่อ' },
 ];
 
 export function DiagnosticsAndTuningView({
@@ -304,21 +304,16 @@ export function DiagnosticsAndTuningView({
         {/* 1. Performance Doctor */}
         <section className="panel space-y-3">
           <div className="flex items-center justify-between gap-2">
-            <div>
-              <h3 className="text-sm font-semibold m-0">
-                1. Performance Doctor (ตรวจสุขภาพความลื่นไหล)
-              </h3>
-              <p className="text-xs text-slate-400 m-0">
-                เทียบค่าปรับตั้งกับสเปกฮาร์ดแวร์และค่า TPS ล่าสุด
-              </p>
-            </div>
+            <h3 className="text-sm font-semibold m-0">
+              Performance Doctor
+            </h3>
             <TactileButton
               type="button"
               className="btn btn-xs btn-secondary"
               onClick={loadPerformance}
             >
               <Icons.Refresh size={13} />
-              <span>วิเคราะห์ใหม่</span>
+              <span>วิเคราะห์</span>
             </TactileButton>
           </div>
 
@@ -329,7 +324,7 @@ export function DiagnosticsAndTuningView({
             </div>
           ) : (
             <>
-              <div className="rounded-lg border border-slate-800 bg-[#0d1218] p-3 space-y-2">
+              <div className="rounded-lg border border-[var(--border-default)] bg-[var(--bg-input)] p-3 space-y-2">
                 <div className="flex items-center justify-between gap-2">
                   <div className="flex items-baseline gap-2">
                     <span className="text-xl font-bold tabular-nums text-slate-100">
@@ -379,7 +374,7 @@ export function DiagnosticsAndTuningView({
                           ? 'border-red-500/40 bg-red-500/15 text-red-200'
                           : rec.severity === 'medium'
                             ? 'border-amber-500/40 bg-amber-500/15 text-amber-200'
-                            : 'border-sky-500/40 bg-sky-500/15 text-sky-200';
+                            : 'border-blue-500/40 bg-blue-500/15 text-blue-200';
                       const sevLabel =
                         rec.severity === 'high'
                           ? 'สูง'
@@ -390,7 +385,7 @@ export function DiagnosticsAndTuningView({
                       return (
                         <div
                           key={rec.id}
-                          className="rounded-lg border border-slate-800 bg-[#0d1218] p-2.5 flex items-start gap-2.5"
+                          className="rounded-lg border border-[var(--border-default)] bg-[var(--bg-input)] p-2.5 flex items-start gap-2.5"
                         >
                           {rec.autoFixable ? (
                             <input
@@ -401,7 +396,7 @@ export function DiagnosticsAndTuningView({
                               onChange={() => handleToggleTuning(rec.id)}
                             />
                           ) : (
-                            <span className="text-[10px] px-1.5 py-0.5 rounded bg-slate-800 border border-slate-700 text-slate-300 shrink-0 mt-0.5">
+                            <span className="text-[10px] px-1.5 py-0.5 rounded bg-slate-800 border border-[var(--border-default)] text-slate-300 shrink-0 mt-0.5">
                               ปรับเอง
                             </span>
                           )}
@@ -427,7 +422,7 @@ export function DiagnosticsAndTuningView({
                               <button
                                 type="button"
                                 onClick={onJumpToGeneral}
-                                className="text-[11px] text-sky-300 hover:underline"
+                                className="text-[11px] text-blue-300 hover:underline"
                               >
                                 → ไปปรับในแท็บ ตั้งค่าหลัก &amp; JVM
                               </button>
@@ -462,14 +457,9 @@ export function DiagnosticsAndTuningView({
         {/* 2. Live Lag Inspector & Safe Cleanup */}
         <section className="panel space-y-3">
           <div className="flex items-center justify-between gap-2">
-            <div>
-              <h3 className="text-sm font-semibold m-0">
-                2. Live Lag Inspector (ตรวจและเคลียร์ Entity สด)
-              </h3>
-              <p className="text-xs text-slate-400 m-0">
-                สแกนจำนวน Entity ปัจจุบันผ่าน RCON และเลือกเคลียร์เฉพาะสิ่งที่ปลอดภัย
-              </p>
-            </div>
+            <h3 className="text-sm font-semibold m-0">
+              Live Lag Inspector
+            </h3>
             <TactileButton
               type="button"
               className="btn btn-xs btn-secondary"
@@ -478,20 +468,20 @@ export function DiagnosticsAndTuningView({
               onClick={loadEntities}
             >
               <Icons.Refresh size={13} />
-              <span>สแกน Entity สด</span>
+              <span>สแกน</span>
             </TactileButton>
           </div>
 
-          <div className="rounded-lg border border-emerald-500/35 bg-emerald-500/10 px-3 py-2 text-[11px] text-emerald-200 flex items-start gap-2">
-            <Icons.Shield size={14} className="shrink-0 text-emerald-400 mt-0.5" />
+          <div className="rounded-lg border border-emerald-500/35 bg-emerald-500/10 px-3 py-2 text-[11px] text-emerald-200 flex items-center gap-2">
+            <Icons.Shield size={14} className="shrink-0 text-emerald-400" />
             <span>
-              ไม่ลบผู้เล่น, สัตว์เลี้ยง (Pets), Villager, บอส หรือม็อบที่มีป้ายชื่อ (Name Tag) อย่างเด็ดขาด
+              ไม่ลบผู้เล่น สัตว์เลี้ยง Villager บอส และม็อบติดป้ายชื่อ
             </span>
           </div>
 
           {!entities?.online ? (
             <div className="rounded-lg border border-amber-500/40 bg-amber-500/10 px-3 py-3 text-xs text-amber-200">
-              เซิร์ฟเวอร์ปิดอยู่ — เปิดเซิร์ฟเวอร์เพื่อสแกนจำนวน Entity สดผ่าน RCON
+              เปิดเซิร์ฟเวอร์เพื่อสแกน Entity สด
             </div>
           ) : null}
 
@@ -502,7 +492,7 @@ export function DiagnosticsAndTuningView({
               return (
                 <div
                   key={row.target}
-                  className="rounded-lg border border-slate-800 bg-[#0d1218] px-3 py-2.5 flex items-center justify-between gap-2"
+                  className="rounded-lg border border-[var(--border-default)] bg-[var(--bg-input)] px-3 py-2.5 flex items-center justify-between gap-2"
                 >
                   <div className="min-w-0">
                     <div className="text-xs font-medium text-slate-200">
@@ -548,14 +538,9 @@ export function DiagnosticsAndTuningView({
       {/* 3. Crash Report Analyzer */}
       <section className="panel space-y-3">
         <div className="flex flex-wrap items-center justify-between gap-2">
-          <div>
-            <h3 className="text-sm font-semibold m-0">
-              3. Crash Report Analyzer (วิเคราะห์ crash-reports/ และ latest.log)
-            </h3>
-            <p className="text-xs text-slate-400 m-0">
-              ตรวจจับสาเหตุหลัก 7 รูปแบบอัตโนมัติพร้อมจับคู่ม็อด/ปลั๊กอินต้นเหตุ
-            </p>
-          </div>
+          <h3 className="text-sm font-semibold m-0">
+            Crash Analyzer
+          </h3>
           <div className="flex items-center gap-2">
             {hasLatestLog ? (
               <TactileButton
@@ -565,7 +550,7 @@ export function DiagnosticsAndTuningView({
                 onClick={() => handleViewFile('latest.log')}
               >
                 <Icons.File size={13} />
-                <span>เปิดดู latest.log</span>
+                <span>latest.log</span>
               </TactileButton>
             ) : null}
             <TactileButton
@@ -592,13 +577,13 @@ export function DiagnosticsAndTuningView({
                   ? 'border-red-500/45 bg-red-950/20'
                   : diag.severity === 'high'
                     ? 'border-amber-500/45 bg-amber-950/15'
-                    : 'border-sky-500/40 bg-sky-950/15';
+                    : 'border-blue-500/40 bg-blue-950/15';
               const badgeColor =
                 diag.severity === 'critical'
                   ? 'bg-red-500/20 border-red-500/40 text-red-200'
                   : diag.severity === 'high'
                     ? 'bg-amber-500/20 border-amber-500/40 text-amber-200'
-                    : 'bg-sky-500/20 border-sky-500/40 text-sky-200';
+                    : 'bg-blue-500/20 border-blue-500/40 text-blue-200';
 
               return (
                 <div
@@ -633,7 +618,7 @@ export function DiagnosticsAndTuningView({
                   </div>
 
                   {diag.evidenceLine ? (
-                    <div className="rounded bg-[#070a0e] border border-slate-800 px-2.5 py-1.5 text-[11px] mono text-slate-300 overflow-x-auto">
+                    <div className="rounded bg-[#070a0e] border border-[var(--border-default)] px-2.5 py-1.5 text-[11px] mono text-slate-300 overflow-x-auto">
                       {diag.evidenceLine}
                     </div>
                   ) : null}
@@ -670,7 +655,7 @@ export function DiagnosticsAndTuningView({
                         return (
                           <div
                             key={`${s.name}-${idx}`}
-                            className="inline-flex flex-wrap items-center gap-1.5 rounded-md border border-slate-700 bg-[#0d1218] px-2 py-1 text-xs"
+                            className="inline-flex flex-wrap items-center gap-1.5 rounded-md border border-[var(--border-default)] bg-[var(--bg-input)] px-2 py-1 text-xs"
                           >
                             <span className="mono text-slate-100">
                               {s.fileName || s.name}
@@ -707,7 +692,7 @@ export function DiagnosticsAndTuningView({
             })}
 
             {reports.length > 0 ? (
-              <div className="pt-2 border-t border-slate-800 space-y-1.5">
+              <div className="pt-2 border-t border-[var(--border-default)] space-y-1.5">
                 <div className="text-xs font-medium text-slate-400">
                   ไฟล์ใน crash-reports/ ({reports.length} ไฟล์ล่าสุด)
                 </div>
@@ -717,7 +702,7 @@ export function DiagnosticsAndTuningView({
                       key={r.fileName}
                       type="button"
                       onClick={() => handleViewFile(r.fileName)}
-                      className="px-2.5 py-1.5 rounded border border-slate-800 bg-[#0d1218] hover:border-slate-600 text-xs mono text-slate-300"
+                      className="px-2.5 py-1.5 rounded border border-[var(--border-default)] bg-[var(--bg-input)] hover:border-slate-600 text-xs mono text-slate-300"
                     >
                       {r.fileName}
                     </button>
@@ -741,7 +726,7 @@ export function DiagnosticsAndTuningView({
           }}
         >
           <div className="modal-box max-w-3xl p-5 overflow-hidden">
-            <div className="flex items-center justify-between gap-3 pb-3 border-b border-slate-800">
+            <div className="flex items-center justify-between gap-3 pb-3 border-b border-[var(--border-default)]">
               <div className="min-w-0">
                 <h2
                   id="crash-viewer-title"
@@ -778,7 +763,7 @@ export function DiagnosticsAndTuningView({
               </div>
             </div>
 
-            <div className="flex-1 overflow-auto mt-3 rounded-lg border border-slate-800 bg-[var(--bg-terminal)] p-3">
+            <div className="flex-1 overflow-auto mt-3 rounded-lg border border-[var(--border-default)] bg-[var(--bg-terminal)] p-3">
               <pre className="m-0 text-xs leading-relaxed mono text-slate-200 whitespace-pre-wrap break-words">
                 {viewerData.content}
               </pre>

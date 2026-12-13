@@ -307,7 +307,7 @@ function ScheduleFormModal({
       }}
     >
       <div className="modal-box max-w-lg p-5 overflow-hidden">
-        <div className="flex items-center justify-between gap-3 pb-3 border-b border-slate-800">
+        <div className="flex items-center justify-between gap-3 pb-3 border-b border-[var(--border-default)]">
           <h2 id="sched-modal-title" className="text-base font-semibold m-0">
             {editingTask ? 'แก้ไขงานตั้งเวลา' : 'สร้างงานตั้งเวลาใหม่'}
           </h2>
@@ -361,7 +361,7 @@ function ScheduleFormModal({
                   className={`px-3 py-2 rounded-lg border text-xs font-medium text-left transition-colors ${
                     action === opt.id
                       ? 'border-emerald-400 bg-emerald-500/20 text-emerald-100'
-                      : 'border-slate-800 bg-[#0d1218] text-slate-300 hover:border-slate-600'
+                      : 'border-[var(--border-default)] bg-[var(--bg-input)] text-slate-300 hover:border-slate-600'
                   }`}
                 >
                   {opt.label}
@@ -370,7 +370,7 @@ function ScheduleFormModal({
             </div>
 
             {action === 'backup' ? (
-              <div className="rounded-lg border border-slate-800 bg-[#0d1218] p-3 space-y-1.5">
+              <div className="rounded-lg border border-[var(--border-default)] bg-[var(--bg-input)] p-3 space-y-1.5">
                 <label
                   htmlFor="sched-keep-backups"
                   className="block text-xs font-medium text-slate-200"
@@ -392,7 +392,7 @@ function ScheduleFormModal({
                 </p>
               </div>
             ) : action === 'restart' ? (
-              <div className="rounded-lg border border-slate-800 bg-[#0d1218] p-3 space-y-2.5">
+              <div className="rounded-lg border border-[var(--border-default)] bg-[var(--bg-input)] p-3 space-y-2.5">
                 <div>
                   <label
                     htmlFor="sched-countdown"
@@ -429,7 +429,7 @@ function ScheduleFormModal({
                 </div>
               </div>
             ) : (
-              <div className="rounded-lg border border-slate-800 bg-[#0d1218] p-3 space-y-1.5">
+              <div className="rounded-lg border border-[var(--border-default)] bg-[var(--bg-input)] p-3 space-y-1.5">
                 <label
                   htmlFor="sched-rcon-cmd"
                   className="block text-xs font-medium text-slate-200"
@@ -468,8 +468,8 @@ function ScheduleFormModal({
                   onClick={() => setScheduleType(opt.id)}
                   className={`px-2.5 py-2 rounded-lg border text-xs font-medium transition-colors ${
                     scheduleType === opt.id
-                      ? 'border-sky-400 bg-sky-500/20 text-sky-100'
-                      : 'border-slate-800 bg-[#0d1218] text-slate-300 hover:border-slate-600'
+                      ? 'border-blue-400 bg-blue-500/20 text-blue-100'
+                      : 'border-[var(--border-default)] bg-[var(--bg-input)] text-slate-300 hover:border-slate-600'
                   }`}
                 >
                   {opt.label}
@@ -478,7 +478,7 @@ function ScheduleFormModal({
             </div>
 
             {scheduleType === 'interval' ? (
-              <div className="rounded-lg border border-slate-800 bg-[#0d1218] p-3 space-y-2">
+              <div className="rounded-lg border border-[var(--border-default)] bg-[var(--bg-input)] p-3 space-y-2">
                 <div className="flex flex-wrap gap-1.5">
                   {INTERVAL_CHIPS.map((c) => (
                     <button
@@ -487,8 +487,8 @@ function ScheduleFormModal({
                       onClick={() => setIntervalMinutes(String(c.minutes))}
                       className={`px-2 py-1 rounded text-xs border ${
                         intervalMinutes === String(c.minutes)
-                          ? 'border-sky-400 bg-sky-500/20 text-sky-200'
-                          : 'border-slate-700 bg-slate-900 text-slate-300'
+                          ? 'border-blue-400 bg-blue-500/20 text-blue-200'
+                          : 'border-[var(--border-default)] bg-slate-900 text-slate-300'
                       }`}
                     >
                       {c.label}
@@ -506,7 +506,7 @@ function ScheduleFormModal({
                 />
               </div>
             ) : scheduleType === 'daily' ? (
-              <div className="rounded-lg border border-slate-800 bg-[#0d1218] p-3 space-y-1.5">
+              <div className="rounded-lg border border-[var(--border-default)] bg-[var(--bg-input)] p-3 space-y-1.5">
                 <label
                   htmlFor="sched-daily-time"
                   className="block text-xs font-medium text-slate-200"
@@ -522,7 +522,7 @@ function ScheduleFormModal({
                 />
               </div>
             ) : (
-              <div className="rounded-lg border border-slate-800 bg-[#0d1218] p-3 space-y-1.5">
+              <div className="rounded-lg border border-[var(--border-default)] bg-[var(--bg-input)] p-3 space-y-1.5">
                 <label
                   htmlFor="sched-cron-expr"
                   className="block text-xs font-medium text-slate-200"
@@ -541,7 +541,7 @@ function ScheduleFormModal({
             )}
           </div>
 
-          <div className="flex items-center justify-end gap-2 pt-2 border-t border-slate-800">
+          <div className="flex items-center justify-end gap-2 pt-2 border-t border-[var(--border-default)]">
             <TactileButton
               type="button"
               className="btn btn-sm btn-secondary"
@@ -685,14 +685,9 @@ export function SchedulerView({
       {/* Header + 1-Click Presets */}
       <section className="panel space-y-3">
         <div className="flex flex-wrap items-center justify-between gap-2">
-          <div>
-            <h3 className="text-sm font-semibold m-0">
-              งานตั้งเวลาอัตโนมัติ ({tasks.length} งาน)
-            </h3>
-            <p className="text-xs text-slate-400 m-0">
-              เวลาอ้างอิงตามนาฬิกาท้องถิ่นของเครื่องที่รัน Dashboard
-            </p>
-          </div>
+          <h3 className="text-sm font-semibold m-0">
+            ตั้งเวลาอัตโนมัติ ({tasks.length})
+          </h3>
           <div className="flex items-center gap-2">
             <TactileButton
               type="button"
@@ -709,7 +704,7 @@ export function SchedulerView({
               onClick={openCreateBlank}
             >
               <Icons.Plus size={14} />
-              <span>สร้างงานตั้งเวลาใหม่</span>
+              <span>สร้างงาน</span>
             </TactileButton>
           </div>
         </div>
@@ -721,7 +716,7 @@ export function SchedulerView({
               key={p.label}
               type="button"
               onClick={() => openPresetModal(p.preset)}
-              className="px-2.5 py-1.5 rounded-md border border-slate-700 bg-[#0d1218] text-xs text-slate-200 hover:border-emerald-400/70 transition-colors"
+              className="px-2.5 py-1.5 rounded-md border border-[var(--border-default)] bg-[var(--bg-input)] text-xs text-slate-200 hover:border-emerald-400/70 transition-colors"
             >
               + {p.label}
             </button>

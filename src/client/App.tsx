@@ -11,15 +11,23 @@ import type {
   AuthUser,
   ChatMessageEntry,
   DashboardPermissions,
+  DiscoveredPeer,
+  IncomingPairRequest,
   JobProgress,
   NotificationItem,
+  OutgoingPairSession,
+  PairedControllerSummary,
   RemoteNodeSummary,
   ServerSummary,
   SetupStatus,
   TelemetrySample,
   WsServerMessage,
 } from '../shared/types.ts';
-import { AppShell, type DashboardTabId } from './components/AppShell.tsx';
+import {
+  AppShell,
+  type DashboardTabId,
+  type WorkspaceView,
+} from './components/AppShell.tsx';
 import { AuthModal, type AuthSuccessPayload } from './components/AuthModal.tsx';
 import {
   ConfirmDialog,
@@ -27,18 +35,23 @@ import {
   type ConfirmDialogResult,
 } from './components/ConfirmDialog.tsx';
 import { CreateServerWizard } from './components/CreateServerWizard.tsx';
+import { OverviewTab } from './components/OverviewTab.tsx';
 import type { SettingsSubTab } from './components/SettingsTab.tsx';
 import { SetupWizard } from './components/SetupWizard.tsx';
-import { TelemetryCharts } from './components/TelemetryCharts.tsx';
+import type { SystemSettingsSubTab } from './components/SystemSettingsView.tsx';
 import { ToastHost, type ToastItem, type ToastKind } from './components/ToastHost.tsx';
+import { TactileButton } from './components/UiPrimitives.tsx';
 import { VirtualConsole } from './components/VirtualConsole.tsx';
 import { useDashboardWs } from './hooks/useDashboardWs.ts';
 import {
+  apiDelete,
   apiGet,
   apiPost,
+  apiPut,
   setActiveNodeId,
   setUnauthorizedHandler,
 } from './lib/api.ts';
+import { Icons } from './lib/icons.tsx';
 
 const WorldAutomationTab = lazy(() =>
   import('./components/WorldAutomationTab.tsx').then((m) => ({
@@ -59,6 +72,11 @@ const ModsTab = lazy(() =>
 );
 const SettingsTab = lazy(() =>
   import('./components/SettingsTab.tsx').then((m) => ({ default: m.SettingsTab })),
+);
+const SystemSettingsView = lazy(() =>
+  import('./components/SystemSettingsView.tsx').then((m) => ({
+    default: m.SystemSettingsView,
+  })),
 );
 
 function TabSkeleton() {
@@ -107,13 +125,31 @@ export default function App() {
 
   const [servers, setServers] = useState<ServerSummary[]>([]);
   const [activeServer, setActiveServer] = useState<string | null>(null);
-  const [activeTab, setActiveTab] = useState<DashboardTabId>('console');
-  const [discordWebhookConfigured, setDiscordWebhookConfigured] = useState(false);
+  const [activeTab, setActiveTab] = useState<DashboardTabId>('overview');
+  const [workspaceView, setWorkspaceView] = useState<WorkspaceView>('server');
 
   const [activeNodeId, setActiveNodeState] = useState<string>('local');
   const [remoteNodes, setRemoteNodes] = useState<RemoteNodeSummary[]>([]);
   const [requestedSettingsSubTab, setRequestedSettingsSubTab] =
     useState<SettingsSubTab | null>(null);
+  const [requestedSystemSubTab, setRequestedSystemSubTab] =
+    useState<SystemSettingsSubTab | null>(null);
+  const [activeSystemSubTab, setActiveSystemSubTab] =
+    useState<SystemSettingsSubTab>('general');
+
+  const [discoveredPeers, setDiscoveredPeers] = useState<DiscoveredPeer[]>([]);
+  const [incomingPairRequests, setIncomingPairRequests] = useState<
+    IncomingPairRequest[]
+  >([]);
+  const [outgoingPairSessions, setOutgoingPairSessions] = useState<
+    OutgoingPairSession[]
+  >([]);
+  const [pairingOpen, setPairingOpen] = useState(true);
+  const [pairedControllers, setPairedControllers] = useState<
+    PairedControllerSummary[]
+  >([]);
+  const [globalPairBusyId, setGlobalPairBusyId] = useState<string | null>(null);
+  const [pairNowMs, setPairNowMs] = useState(() => Date.now());
 
   const [liveSamples, setLiveSamples] = useState<TelemetrySample[]>([]);
   const [latestSample, setLatestSample] = useState<TelemetrySample | null>(null);
@@ -177,7 +213,6 @@ export default function App() {
       apiGet<{
         sample: TelemetrySample;
         servers: ServerSummary[];
-        discordWebhookConfigured: boolean;
       }>('/api/system'),
       apiGet<{ samples: TelemetrySample[] }>('/api/telemetry/history?range=2m').catch(
         () => ({ samples: [] as TelemetrySample[] }),
@@ -189,7 +224,6 @@ export default function App() {
 
     const list = sysRes.servers || [];
     setServers(list);
-    setDiscordWebhookConfigured(Boolean(sysRes.discordWebhookConfigured));
     if (sysRes.sample) {
       setLatestSample(sysRes.sample);
       const merged =
@@ -253,17 +287,71 @@ export default function App() {
     };
   }, [loadSnapshot]);
 
+  const loadDiscoveryAndPair = useCallback(async () => {
+    if (!authenticated || currentUser?.role !== 'owner') return;
+    const [discRes, outRes, inRes] = await Promise.all([
+      apiGet<{ peers: DiscoveredPeer[]; pairingOpen: boolean }>(
+        '/api/nodes/discovered',
+      ).catch(() => null),
+      apiGet<{ sessions: OutgoingPairSession[] }>(
+        '/api/nodes/pair/outgoing',
+      ).catch(() => null),
+      apiGet<{
+        pairingOpen: boolean;
+        requests: IncomingPairRequest[];
+        controllers: PairedControllerSummary[];
+      }>('/api/nodes/pair/incoming').catch(() => null),
+    ]);
+    if (discRes) {
+      setDiscoveredPeers(discRes.peers || []);
+      setPairingOpen(discRes.pairingOpen !== false);
+    }
+    if (outRes) {
+      setOutgoingPairSessions(outRes.sessions || []);
+    }
+    if (inRes) {
+      setPairingOpen(inRes.pairingOpen !== false);
+      setIncomingPairRequests(inRes.requests || []);
+      setPairedControllers(inRes.controllers || []);
+    }
+  }, [authenticated, currentUser?.role]);
+
   useEffect(() => {
     if (authenticated && currentUser?.role === 'owner') {
       void apiGet<{ nodes: RemoteNodeSummary[] }>('/api/nodes?probe=1')
         .then((res) => setRemoteNodes(res.nodes || []))
         .catch(() => {});
+      void loadDiscoveryAndPair();
       return;
     }
     setRemoteNodes([]);
+    setDiscoveredPeers([]);
+    setIncomingPairRequests([]);
+    setOutgoingPairSessions([]);
+    setPairedControllers([]);
+    setPairingOpen(true);
     setActiveNodeId('local');
     setActiveNodeState('local');
-  }, [authenticated, currentUser?.role]);
+  }, [authenticated, currentUser?.role, loadDiscoveryAndPair]);
+
+  useEffect(() => {
+    if (incomingPairRequests.length === 0) return;
+    setPairNowMs(Date.now());
+    const timer = setInterval(() => {
+      setPairNowMs(Date.now());
+    }, 1000);
+    return () => clearInterval(timer);
+  }, [incomingPairRequests.length]);
+
+  const activeIncomingPairRequests = useMemo(
+    () =>
+      incomingPairRequests.filter(
+        (req) =>
+          req.status === 'pending' &&
+          new Date(req.expiresAt).getTime() > pairNowMs,
+      ),
+    [incomingPairRequests, pairNowMs],
+  );
 
   const handleSelectNode = useCallback(
     (nextNodeId: string) => {
@@ -287,14 +375,154 @@ export default function App() {
   );
 
   const handleOpenNodeSettings = useCallback(() => {
-    setActiveTab('settings');
-    setRequestedSettingsSubTab('nodes');
+    setWorkspaceView('system');
+    setRequestedSystemSubTab('nodes');
+    setActiveSystemSubTab('nodes');
+  }, []);
+
+  const handleOpenSystemSubTab = useCallback((subTab: SystemSettingsSubTab) => {
+    setWorkspaceView('system');
+    setRequestedSystemSubTab(subTab);
+    setActiveSystemSubTab(subTab);
   }, []);
 
   const handleSelectServer = useCallback((name: string) => {
     setActiveServer(name);
+    setWorkspaceView('server');
     window.localStorage.setItem('mc_v2_active_server', name);
   }, []);
+
+  const handleInitiatePairing = useCallback(
+    async (payload: { baseUrl: string; name?: string; machineId?: string }) => {
+      try {
+        const res = await apiPost<{ session: OutgoingPairSession }>(
+          '/api/nodes/pair/initiate',
+          payload,
+        );
+        setOutgoingPairSessions((prev) => {
+          const filtered = prev.filter(
+            (s) => s.sessionId !== res.session.sessionId,
+          );
+          return [res.session, ...filtered];
+        });
+        pushToast(
+          'info',
+          `ส่งคำขอเชื่อมต่อไปยัง "${res.session.peerName}" แล้ว (รหัสยืนยัน ${res.session.confirmCode})`,
+        );
+      } catch (err) {
+        pushToast('error', (err as Error).message);
+      }
+    },
+    [pushToast],
+  );
+
+  const handleCancelOutgoingPair = useCallback(
+    async (sessionId: string) => {
+      try {
+        await apiDelete(
+          `/api/nodes/pair/outgoing/${encodeURIComponent(sessionId)}`,
+        );
+      } catch {
+        // Session may already be resolved/cleared
+      }
+      setOutgoingPairSessions((prev) =>
+        prev.filter((s) => s.sessionId !== sessionId),
+      );
+    },
+    [],
+  );
+
+  const handleTogglePairingOpen = useCallback(
+    async (open: boolean) => {
+      try {
+        const res = await apiPut<{ pairingOpen: boolean }>(
+          '/api/nodes/pair/toggle',
+          { open },
+        );
+        setPairingOpen(res.pairingOpen);
+        pushToast(
+          'info',
+          res.pairingOpen
+            ? 'เปิดรับคำขอเชื่อมต่อจาก LAN / Radmin แล้ว'
+            : 'ปิดรับคำขอเชื่อมต่อจาก LAN / Radmin แล้ว',
+        );
+      } catch (err) {
+        pushToast('error', (err as Error).message);
+      }
+    },
+    [pushToast],
+  );
+
+  const handleApprovePairRequest = useCallback(
+    async (requestId: string) => {
+      setGlobalPairBusyId(requestId);
+      try {
+        const res = await apiPost<{
+          request: IncomingPairRequest;
+          controller: PairedControllerSummary;
+        }>(`/api/nodes/pair/incoming/${encodeURIComponent(requestId)}/approve`, {});
+        setIncomingPairRequests((prev) =>
+          prev.filter((r) => r.requestId !== requestId),
+        );
+        if (res.controller) {
+          setPairedControllers((prev) => {
+            const filtered = prev.filter((c) => c.id !== res.controller.id);
+            return [res.controller, ...filtered];
+          });
+        }
+        pushToast(
+          'success',
+          `อนุญาตเครื่อง "${res.request?.requesterName || ''}" เข้าควบคุมเครื่องนี้แล้ว`,
+        );
+      } catch (err) {
+        pushToast('error', (err as Error).message);
+      } finally {
+        setGlobalPairBusyId(null);
+      }
+    },
+    [pushToast],
+  );
+
+  const handleRejectPairRequest = useCallback(
+    async (requestId: string) => {
+      setGlobalPairBusyId(requestId);
+      try {
+        const res = await apiPost<{ request: IncomingPairRequest }>(
+          `/api/nodes/pair/incoming/${encodeURIComponent(requestId)}/reject`,
+          {},
+        );
+        setIncomingPairRequests((prev) =>
+          prev.filter((r) => r.requestId !== requestId),
+        );
+        pushToast(
+          'info',
+          `ปฏิเสธคำขอเชื่อมต่อจาก "${res.request?.requesterName || ''}" แล้ว`,
+        );
+      } catch (err) {
+        pushToast('error', (err as Error).message);
+      } finally {
+        setGlobalPairBusyId(null);
+      }
+    },
+    [pushToast],
+  );
+
+  const handleRevokeController = useCallback(
+    async (controllerId: string) => {
+      try {
+        await apiDelete(
+          `/api/nodes/pair/controllers/${encodeURIComponent(controllerId)}`,
+        );
+        setPairedControllers((prev) =>
+          prev.filter((c) => c.id !== controllerId),
+        );
+        pushToast('info', 'ยกเลิกสิทธิ์การควบคุมเครื่องดังกล่าวแล้ว');
+      } catch (err) {
+        pushToast('error', (err as Error).message);
+      }
+    },
+    [pushToast],
+  );
 
   const handleWsMessage = useCallback((msg: WsServerMessage) => {
     switch (msg.type) {
@@ -360,12 +588,80 @@ export default function App() {
           }
           return [...prev, msg.node];
         });
+        void apiGet<{ peers: DiscoveredPeer[] }>('/api/nodes/discovered')
+          .then((res) => setDiscoveredPeers(res.peers || []))
+          .catch(() => {});
         pushToast(
           'info',
           msg.action === 'registered'
             ? `เครื่องเพื่อน "${msg.node.name}" เชื่อมต่อเข้ามาแล้ว`
             : `อัปเดตการเชื่อมต่อเครื่องเพื่อน "${msg.node.name}" แล้ว`,
         );
+        break;
+      }
+      case 'discovery:peers': {
+        setDiscoveredPeers(msg.peers || []);
+        break;
+      }
+      case 'pair:request': {
+        setIncomingPairRequests((prev) => {
+          const filtered = prev.filter(
+            (r) => r.requestId !== msg.request.requestId,
+          );
+          return [msg.request, ...filtered];
+        });
+        pushToast(
+          'info',
+          `มีคำขอเชื่อมต่อจาก "${msg.request.requesterName}" (รหัสยืนยัน ${msg.request.confirmCode})`,
+        );
+        break;
+      }
+      case 'pair:resolved': {
+        setIncomingPairRequests((prev) =>
+          prev.filter((r) => r.requestId !== msg.requestId),
+        );
+        if (msg.status === 'approved') {
+          void apiGet<{
+            pairingOpen: boolean;
+            requests: IncomingPairRequest[];
+            controllers: PairedControllerSummary[];
+          }>('/api/nodes/pair/incoming')
+            .then((res) => {
+              setPairingOpen(res.pairingOpen !== false);
+              setIncomingPairRequests(res.requests || []);
+              setPairedControllers(res.controllers || []);
+            })
+            .catch(() => {});
+        }
+        break;
+      }
+      case 'pair:outgoing': {
+        setOutgoingPairSessions((prev) => {
+          const idx = prev.findIndex(
+            (s) => s.sessionId === msg.session.sessionId,
+          );
+          if (idx >= 0) {
+            const copy = [...prev];
+            copy[idx] = msg.session;
+            return copy;
+          }
+          return [msg.session, ...prev];
+        });
+        if (msg.session.status === 'approved') {
+          pushToast('success', `จับคู่กับ "${msg.session.peerName}" สำเร็จแล้ว!`);
+          void apiGet<{ peers: DiscoveredPeer[] }>('/api/nodes/discovered')
+            .then((res) => setDiscoveredPeers(res.peers || []))
+            .catch(() => {});
+        } else if (msg.session.status === 'rejected') {
+          pushToast('warning', `"${msg.session.peerName}" ปฏิเสธคำขอเชื่อมต่อ`);
+        } else if (msg.session.status === 'expired') {
+          pushToast(
+            'warning',
+            `คำขอเชื่อมต่อถึง "${msg.session.peerName}" หมดเวลาแล้ว`,
+          );
+        } else if (msg.session.status === 'error' && msg.session.error) {
+          pushToast('error', msg.session.error);
+        }
         break;
       }
       default:
@@ -454,7 +750,12 @@ export default function App() {
     }
     setActiveNodeId('local');
     setActiveNodeState('local');
+    setWorkspaceView('server');
     setRemoteNodes([]);
+    setDiscoveredPeers([]);
+    setIncomingPairRequests([]);
+    setOutgoingPairSessions([]);
+    setPairedControllers([]);
     setAuthenticated(false);
     setCurrentUser(null);
     setAuthReason('');
@@ -466,10 +767,10 @@ export default function App() {
     if (!activeServer || powerPending) return;
     if (action === 'force-kill') {
       const ok = await confirmDialog({
-        title: `ยืนยัน Force Kill เซิร์ฟเวอร์ "${activeServer}"`,
+        title: `บังคับปิด "${activeServer}"`,
         description:
-          'การบังคับปิดทันที (taskkill) อาจทำให้โลกหรือข้อมูลผู้เล่นที่ยังไม่ได้ save เสียหาย ควรใช้เมื่อคำสั่ง Stop ค้างเท่านั้น',
-        confirmLabel: 'บังคับปิดทันที',
+          'อาจทำให้โลกหรือข้อมูลผู้เล่นที่ยังไม่ได้บันทึกเสียหาย ใช้เมื่อปิดปกติค้างเท่านั้น',
+        confirmLabel: 'บังคับปิด',
         variant: 'danger',
       });
       if (!ok.confirmed) return;
@@ -533,6 +834,9 @@ export default function App() {
         onReconnectWs={reconnectNow}
         notifications={notifications}
         activeTab={activeTab}
+        workspaceView={workspaceView}
+        activeSystemSubTab={activeSystemSubTab}
+        pendingPairCount={activeIncomingPairRequests.length}
         currentUser={currentUser}
         permissions={permissions}
         activeNodeId={activeNodeId}
@@ -540,6 +844,8 @@ export default function App() {
         remoteNodes={remoteNodes}
         onSelectNode={handleSelectNode}
         onOpenNodeSettings={handleOpenNodeSettings}
+        onSelectWorkspaceView={setWorkspaceView}
+        onOpenSystemSubTab={handleOpenSystemSubTab}
         onSelectServer={handleSelectServer}
         onSelectTab={setActiveTab}
         onOpenCreateWizard={() => {
@@ -549,105 +855,157 @@ export default function App() {
         powerPending={powerPending}
         onLogout={handleLogout}
       >
-        {!activeServer ? (
-          activeTab === 'settings' && currentUser?.role === 'owner' ? (
-            <Suspense fallback={<TabSkeleton />}>
-              <SettingsTab
-                serverName={null}
-                summary={null}
-                discordWebhookConfigured={discordWebhookConfigured}
-                currentUser={currentUser}
-                permissions={permissions}
-                activeNodeId={activeNodeId}
-                requestedSubTab={requestedSettingsSubTab}
-                onRequestedSubTabHandled={() => setRequestedSettingsSubTab(null)}
-                remoteNodes={remoteNodes}
-                onSelectNode={handleSelectNode}
-                onNodesUpdated={setRemoteNodes}
-                onServerRenamed={() => {}}
-                onServerDeleted={() => {}}
-                onConfirm={confirmDialog}
-                onToast={pushToast}
-              />
-            </Suspense>
-          ) : activeNodeId !== 'local' ? (
+        {workspaceView === 'system' ? (
+          <Suspense fallback={<TabSkeleton />}>
+            <SystemSettingsView
+              currentUser={currentUser}
+              permissions={permissions}
+              activeNodeId={activeNodeId}
+              remoteNodes={remoteNodes}
+              discoveredPeers={discoveredPeers}
+              incomingPairRequests={activeIncomingPairRequests}
+              outgoingPairSessions={outgoingPairSessions}
+              pairingOpen={pairingOpen}
+              pairedControllers={pairedControllers}
+              requestedSubTab={requestedSystemSubTab}
+              onRequestedSubTabHandled={() => setRequestedSystemSubTab(null)}
+              onSubTabChange={setActiveSystemSubTab}
+              onSelectNode={handleSelectNode}
+              onNodesUpdated={setRemoteNodes}
+              onRefreshDiscoveryAndPair={loadDiscoveryAndPair}
+              onInitiatePairing={handleInitiatePairing}
+              onCancelOutgoingPair={handleCancelOutgoingPair}
+              onTogglePairingOpen={handleTogglePairingOpen}
+              onApprovePairRequest={handleApprovePairRequest}
+              onRejectPairRequest={handleRejectPairRequest}
+              onRevokeController={handleRevokeController}
+              onConfirm={confirmDialog}
+              onToast={pushToast}
+            />
+          </Suspense>
+        ) : !activeServer ? (
+          activeNodeId !== 'local' ? (
             <div className="panel py-14 text-center space-y-3">
               <h2 className="text-lg font-semibold m-0">
-                ยังไม่มีเซิร์ฟเวอร์ในเครื่องลูก &quot;{activeRemoteNode?.name || activeNodeId}&quot; หรือเชื่อมต่อไม่สำเร็จ
+                ยังไม่มีเซิร์ฟใน &quot;{activeRemoteNode?.name || activeNodeId}&quot;
               </h2>
-              <p className="text-sm text-slate-400 m-0">
-                ลองเชื่อมต่อใหม่อีกครั้ง หรือสลับกลับมาเครื่องหลัก (Local)
-              </p>
               <div className="flex flex-wrap items-center justify-center gap-2 pt-2">
                 <button
                   type="button"
                   onClick={() => void loadSnapshot().catch((err) => pushToast('error', (err as Error).message))}
                   className="btn btn-sm btn-secondary"
                 >
-                  ลองโหลดอีกครั้ง
+                  รีเฟรช
                 </button>
                 <button
                   type="button"
                   onClick={handleOpenNodeSettings}
                   className="btn btn-sm btn-secondary"
                 >
-                  จัดการเครื่องลูก
+                  จัดการเครื่องเพื่อน
                 </button>
                 <button
                   type="button"
                   onClick={() => handleSelectNode('local')}
                   className="btn btn-sm btn-warning"
                 >
-                  กลับเครื่องนี้ (Local)
+                  กลับเครื่องนี้
                 </button>
               </div>
             </div>
           ) : (
-            <div className="panel py-16 text-center space-y-3">
-              <h2 className="text-lg font-semibold m-0">ยังไม่มีเซิร์ฟเวอร์ในระบบ</h2>
-              <p className="text-sm text-slate-400 m-0">
-                กดปุ่ม &quot;สร้างเซิร์ฟเวอร์แรก&quot; ด้านบนเพื่อเริ่มต้นติดตั้งเซิร์ฟเวอร์ Minecraft
-              </p>
-              {currentUser?.role === 'owner' ? (
-                <div className="pt-2">
+            <div className="panel py-10 px-6 max-w-2xl mx-auto space-y-5 text-center">
+              <div className="space-y-1.5">
+                <div
+                  className="w-12 h-12 mx-auto rounded-2xl flex items-center justify-center border"
+                  style={{
+                    backgroundColor: 'var(--accent-soft)',
+                    borderColor: 'var(--accent-soft-border)',
+                    color: 'var(--accent-light)',
+                  }}
+                >
+                  <Icons.Sparkles size={24} />
+                </div>
+                <h2 className="text-xl font-bold m-0">ยินดีต้อนรับสู่ MC Cockpit v2</h2>
+                <p className="text-sm text-[var(--text-secondary)] m-0">
+                  สร้างเซิร์ฟแรกใน 3 ขั้นตอน
+                </p>
+              </div>
+
+              <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 text-left text-xs">
+                <div className="rounded-xl border border-[var(--border-default)] bg-[var(--bg-input)] p-3.5 space-y-1">
+                  <div className="font-semibold text-[var(--accent-light)]">1. ตั้งชื่อ &amp; รูปแบบ</div>
+                  <p className="text-[var(--text-secondary)] m-0">
+                    เลือก Paper หรือลงม็อด/Modpack
+                  </p>
+                </div>
+                <div className="rounded-xl border border-[var(--border-default)] bg-[var(--bg-input)] p-3.5 space-y-1">
+                  <div className="font-semibold text-emerald-300">2. เปิดเซิร์ฟเวอร์</div>
+                  <p className="text-[var(--text-secondary)] m-0">
+                    ระบบโหลดและตั้งค่าให้อัตโนมัติ
+                  </p>
+                </div>
+                <div className="rounded-xl border border-[var(--border-default)] bg-[var(--bg-input)] p-3.5 space-y-1">
+                  <div className="font-semibold text-amber-300">3. ชวนเพื่อนเล่น</div>
+                  <p className="text-[var(--text-secondary)] m-0">
+                    คัดลอก IP ส่งให้เพื่อนในวงเดียวกัน
+                  </p>
+                </div>
+              </div>
+
+              <div className="flex flex-wrap items-center justify-center gap-2.5 pt-1">
+                {permissions.canManageServers ? (
+                  <TactileButton
+                    type="button"
+                    className="btn btn-primary px-5 py-2.5 text-sm font-semibold"
+                    onClick={() => setWizardOpen(true)}
+                  >
+                    <Icons.Plus size={16} />
+                    <span>สร้างเซิร์ฟแรก</span>
+                  </TactileButton>
+                ) : null}
+                {currentUser?.role === 'owner' ? (
                   <button
                     type="button"
                     onClick={handleOpenNodeSettings}
                     className="btn btn-sm btn-secondary"
                   >
-                    จัดการเครื่องลูก &amp; รีโมต (Multi-Node)
+                    เชื่อมเครื่องเพื่อน
                   </button>
-                </div>
-              ) : null}
+                ) : null}
+              </div>
             </div>
           )
+        ) : activeTab === 'overview' ? (
+          <OverviewTab
+            serverName={activeServer}
+            summary={activeSummary}
+            liveSamples={liveSamples}
+            latestSample={latestSample}
+            permissions={permissions}
+            onNavigateTab={setActiveTab}
+            onToast={pushToast}
+          />
         ) : activeTab === 'console' ? (
-          <div className="space-y-4">
-            <TelemetryCharts
-              liveSamples={liveSamples}
-              latestSample={latestSample}
-              activeServer={activeServer}
-              activeSummary={activeSummary}
-            />
-            <VirtualConsole
-              serverName={activeServer}
-              lines={consoleBuffers[activeServer] || []}
-              chatMessages={chatBuffers[activeServer] || []}
-              summary={activeSummary}
-              canSendCommand={permissions.canSendCommand}
-              canSendChat={permissions.canSendChat}
-              onClear={() =>
-                setConsoleBuffers((prev) => ({
-                  ...prev,
-                  [activeServer]: [],
-                }))
-              }
-              onStartServer={() => void handlePowerAction('start')}
-              onChatHistoryLoaded={handleChatHistoryLoaded}
-              onChatMessageSent={handleChatMessageSent}
-              onToast={pushToast}
-            />
-          </div>
+          <VirtualConsole
+            serverName={activeServer}
+            lines={consoleBuffers[activeServer] || []}
+            chatMessages={chatBuffers[activeServer] || []}
+            summary={activeSummary}
+            latestSample={latestSample}
+            canSendCommand={permissions.canSendCommand}
+            canSendChat={permissions.canSendChat}
+            onClear={() =>
+              setConsoleBuffers((prev) => ({
+                ...prev,
+                [activeServer]: [],
+              }))
+            }
+            onStartServer={() => void handlePowerAction('start')}
+            onChatHistoryLoaded={handleChatHistoryLoaded}
+            onChatMessageSent={handleChatMessageSent}
+            onToast={pushToast}
+          />
         ) : (
           <Suspense fallback={<TabSkeleton />}>
             {activeTab === 'world' ? (
@@ -699,15 +1057,10 @@ export default function App() {
               <SettingsTab
                 serverName={activeServer}
                 summary={activeSummary}
-                discordWebhookConfigured={discordWebhookConfigured}
                 currentUser={currentUser}
                 permissions={permissions}
-                activeNodeId={activeNodeId}
                 requestedSubTab={requestedSettingsSubTab}
                 onRequestedSubTabHandled={() => setRequestedSettingsSubTab(null)}
-                remoteNodes={remoteNodes}
-                onSelectNode={handleSelectNode}
-                onNodesUpdated={setRemoteNodes}
                 onServerRenamed={(_oldName, newName) => {
                   setActiveServer(newName);
                   window.localStorage.setItem('mc_v2_active_server', newName);
@@ -728,6 +1081,7 @@ export default function App() {
       <CreateServerWizard
         open={wizardOpen}
         activeJob={activeJob}
+        ramTotalGb={latestSample?.ramTotalGb ?? null}
         onClose={() => setWizardOpen(false)}
         onCreated={(newName) => {
           setActiveServer(newName);
@@ -744,6 +1098,72 @@ export default function App() {
       />
 
       <ConfirmDialog request={confirmRequest} onResolve={resolveConfirm} />
+
+      {currentUser?.role === 'owner' && activeIncomingPairRequests.length > 0 ? (
+        <div
+          className="fixed top-4 right-4 z-[75] max-w-sm w-[calc(100vw-2rem)] space-y-2"
+          role="region"
+          aria-label="คำขอเชื่อมต่อเครื่องที่รออนุมัติ"
+        >
+          {activeIncomingPairRequests.map((req) => {
+            const secLeft = Math.max(
+              0,
+              Math.ceil((new Date(req.expiresAt).getTime() - pairNowMs) / 1000),
+            );
+            const isBusy = globalPairBusyId === req.requestId;
+            return (
+              <div
+                key={req.requestId}
+                className="rounded-xl border border-amber-400/60 bg-slate-900/95 backdrop-blur-md shadow-2xl p-4 space-y-3"
+              >
+                <div className="flex items-start justify-between gap-2">
+                  <div className="space-y-0.5 min-w-0">
+                    <div className="text-xs font-semibold text-amber-300 flex items-center gap-1.5">
+                      <Icons.Shield size={14} />
+                      <span>คำขอเชื่อมต่อ</span>
+                    </div>
+                    <div className="text-sm font-bold text-slate-100 truncate">
+                      {req.requesterName}
+                    </div>
+                    <div className="text-[11px] font-mono text-slate-400">
+                      {req.requesterIp} • {secLeft} วิ
+                    </div>
+                  </div>
+
+                  <div className="px-2.5 py-1 rounded-lg bg-slate-950 border border-amber-400/50 text-center shrink-0">
+                    <div className="text-[10px] text-amber-300/80">รหัส</div>
+                    <div className="text-2xl font-bold font-mono tracking-[0.18em] text-amber-300 tabular-nums">
+                      {req.confirmCode}
+                    </div>
+                  </div>
+                </div>
+
+                <div className="flex items-center justify-end gap-2">
+                  <TactileButton
+                    type="button"
+                    className="btn btn-xs btn-danger"
+                    disabled={isBusy}
+                    onClick={() => void handleRejectPairRequest(req.requestId)}
+                  >
+                    <Icons.X size={13} />
+                    <span>ปฏิเสธ</span>
+                  </TactileButton>
+                  <TactileButton
+                    type="button"
+                    className="btn btn-xs btn-success"
+                    disabled={isBusy}
+                    onClick={() => void handleApprovePairRequest(req.requestId)}
+                  >
+                    <Icons.Check size={13} />
+                    <span>อนุญาต</span>
+                  </TactileButton>
+                </div>
+              </div>
+            );
+          })}
+        </div>
+      ) : null}
+
       <ToastHost toasts={toasts} onDismiss={dismissToast} />
     </>
   );

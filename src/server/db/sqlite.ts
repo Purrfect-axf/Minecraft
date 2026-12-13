@@ -173,6 +173,20 @@ export class DashboardDatabase {
         created_at TEXT NOT NULL,
         updated_at TEXT NOT NULL
       );
+
+      CREATE TABLE IF NOT EXISTS dashboard_sessions (
+        token_hash TEXT PRIMARY KEY,
+        username TEXT NOT NULL,
+        role TEXT NOT NULL,
+        created_at INTEGER NOT NULL,
+        expires_at INTEGER NOT NULL
+      );
+
+      CREATE INDEX IF NOT EXISTS idx_dashboard_sessions_expires
+        ON dashboard_sessions (expires_at);
+
+      CREATE INDEX IF NOT EXISTS idx_dashboard_sessions_user
+        ON dashboard_sessions (username);
     `);
   }
 
@@ -1351,6 +1365,99 @@ export class DashboardDatabase {
     const res = this.db
       .prepare('DELETE FROM server_network_config WHERE server_name = ?')
       .run(serverName);
+    return res.changes;
+  }
+
+  saveSession(
+    tokenHash: string,
+    session: {
+      username: string;
+      role: string;
+      createdAt: number;
+      expiresAt: number;
+    },
+  ): void {
+    this.db
+      .prepare(
+        `INSERT OR REPLACE INTO dashboard_sessions (
+          token_hash, username, role, created_at, expires_at
+        ) VALUES (?, ?, ?, ?, ?)`,
+      )
+      .run(
+        tokenHash,
+        session.username,
+        session.role,
+        session.createdAt,
+        session.expiresAt,
+      );
+  }
+
+  getSessionByHash(tokenHash: string): {
+    username: string;
+    role: string;
+    createdAt: number;
+    expiresAt: number;
+  } | null {
+    const row = this.db
+      .prepare(
+        `SELECT username, role, created_at, expires_at
+         FROM dashboard_sessions
+         WHERE token_hash = ?`,
+      )
+      .get(tokenHash) as
+      | {
+          username: string;
+          role: string;
+          created_at: number;
+          expires_at: number;
+        }
+      | undefined;
+    if (!row) return null;
+    return {
+      username: row.username,
+      role: row.role,
+      createdAt: row.created_at,
+      expiresAt: row.expires_at,
+    };
+  }
+
+  deleteSessionByHash(tokenHash: string): boolean {
+    const res = this.db
+      .prepare('DELETE FROM dashboard_sessions WHERE token_hash = ?')
+      .run(tokenHash);
+    return res.changes > 0;
+  }
+
+  deleteSessionsByUsername(username: string): number {
+    const target = username.trim();
+    if (!target) return 0;
+    const res = this.db
+      .prepare(
+        'DELETE FROM dashboard_sessions WHERE LOWER(username) = LOWER(?)',
+      )
+      .run(target);
+    return res.changes;
+  }
+
+  deleteSessionsByRole(role: string, exceptTokenHash?: string): number {
+    if (exceptTokenHash) {
+      const res = this.db
+        .prepare(
+          'DELETE FROM dashboard_sessions WHERE role = ? AND token_hash != ?',
+        )
+        .run(role, exceptTokenHash);
+      return res.changes;
+    }
+    const res = this.db
+      .prepare('DELETE FROM dashboard_sessions WHERE role = ?')
+      .run(role);
+    return res.changes;
+  }
+
+  pruneExpiredSessions(nowMs = Date.now()): number {
+    const res = this.db
+      .prepare('DELETE FROM dashboard_sessions WHERE expires_at <= ?')
+      .run(nowMs);
     return res.changes;
   }
 

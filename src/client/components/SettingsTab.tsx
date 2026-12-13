@@ -1,12 +1,10 @@
 import React, { useEffect, useRef, useState } from 'react';
 import type {
-  AuditLogEntry,
   AuthUser,
   DashboardPermissions,
-  RemoteNodeSummary,
   ServerSummary,
 } from '../../shared/types.ts';
-import { apiGet, apiPost } from '../lib/api.ts';
+import { apiPost } from '../lib/api.ts';
 import { Icons } from '../lib/icons.tsx';
 import type {
   ConfirmDialogRequest,
@@ -18,29 +16,20 @@ import { TactileButton } from './UiPrimitives.tsx';
 import { DiagnosticsAndTuningView } from './settings/DiagnosticsAndTuningView.tsx';
 import { FullPropertiesView } from './settings/FullPropertiesView.tsx';
 import { NetworkShareView } from './settings/NetworkShareView.tsx';
-import { RemoteNodesView } from './settings/RemoteNodesView.tsx';
-import { StaffUsersView } from './settings/StaffUsersView.tsx';
 
 export type SettingsSubTab =
   | 'general'
   | 'properties'
   | 'diagnostics'
-  | 'staff'
-  | 'network'
-  | 'nodes';
+  | 'network';
 
 export function SettingsTab({
   serverName,
   summary,
-  discordWebhookConfigured,
   currentUser,
   permissions,
-  activeNodeId = 'local',
   requestedSubTab = null,
   onRequestedSubTabHandled,
-  remoteNodes,
-  onSelectNode,
-  onNodesUpdated,
   onServerRenamed,
   onServerDeleted,
   onConfirm,
@@ -48,64 +37,33 @@ export function SettingsTab({
 }: {
   serverName: string | null;
   summary: ServerSummary | null;
-  discordWebhookConfigured: boolean;
   currentUser?: AuthUser | null;
   permissions?: DashboardPermissions;
-  activeNodeId?: string;
   requestedSubTab?: SettingsSubTab | null;
   onRequestedSubTabHandled?: () => void;
-  remoteNodes?: RemoteNodeSummary[];
-  onSelectNode?: (nodeId: string) => void;
-  onNodesUpdated?: (nodes: RemoteNodeSummary[]) => void;
   onServerRenamed: (oldName: string, newName: string) => void;
   onServerDeleted: (name: string) => void;
   onConfirm: (req: ConfirmDialogRequest) => Promise<ConfirmDialogResult>;
   onToast: (kind: 'success' | 'error' | 'warning' | 'info', msg: string) => void;
 }) {
-  const canManageUsers = permissions ? permissions.canManageUsers : true;
   const canManageServers = permissions ? permissions.canManageServers : true;
-  const canManageNodes = currentUser?.role === 'owner';
 
-  const [subTab, setSubTab] = useState<SettingsSubTab>(() => {
-    if (requestedSubTab === 'nodes' && canManageNodes) return 'nodes';
-    if (requestedSubTab === 'staff' && canManageUsers) return 'staff';
-    if (requestedSubTab && requestedSubTab !== 'nodes' && requestedSubTab !== 'staff') {
-      return requestedSubTab;
-    }
-    return !serverName && canManageNodes ? 'nodes' : 'general';
-  });
+  const [subTab, setSubTab] = useState<SettingsSubTab>(() =>
+    requestedSubTab || 'general',
+  );
   const subTabsBarRef = useRef<HTMLDivElement | null>(null);
   const subTabBtnRefs = useRef<Record<SettingsSubTab, HTMLButtonElement | null>>({
     general: null,
     properties: null,
     diagnostics: null,
-    staff: null,
     network: null,
-    nodes: null,
   });
 
   useEffect(() => {
-    if (!canManageUsers && subTab === 'staff') {
-      setSubTab('general');
-    }
-    if (!canManageNodes && subTab === 'nodes') {
-      setSubTab('general');
-    }
-  }, [canManageUsers, canManageNodes, subTab]);
-
-  useEffect(() => {
     if (!requestedSubTab) return;
-    if (requestedSubTab === 'nodes' && !canManageNodes) {
-      onRequestedSubTabHandled?.();
-      return;
-    }
-    if (requestedSubTab === 'staff' && !canManageUsers) {
-      onRequestedSubTabHandled?.();
-      return;
-    }
     setSubTab(requestedSubTab);
     onRequestedSubTabHandled?.();
-  }, [requestedSubTab, canManageNodes, canManageUsers, onRequestedSubTabHandled]);
+  }, [requestedSubTab, onRequestedSubTabHandled]);
 
   const [quickSettings, setQuickSettings] = useState({
     gamemode: 'survival',
@@ -113,15 +71,11 @@ export function SettingsTab({
     'max-players': '20',
     'spawn-protection': '16',
     pvp: 'true',
+    'online-mode': 'false',
     'allow-flight': 'false',
     'white-list': 'false',
   });
   const [savingQuick, setSavingQuick] = useState(false);
-
-  const [auditEntries, setAuditEntries] = useState<AuditLogEntry[]>([]);
-  const [auditSearch, setAuditSearch] = useState('');
-  const [auditFilter, setAuditFilter] = useState('all');
-  const [auditLoading, setAuditLoading] = useState(false);
 
   useEffect(() => {
     if (!serverName) return;
@@ -144,27 +98,6 @@ export function SettingsTab({
       })
       .catch(() => {});
   }, [serverName]);
-
-  const loadAudit = async (searchVal = auditSearch, filterVal = auditFilter) => {
-    setAuditLoading(true);
-    try {
-      const params = new URLSearchParams({ limit: '100' });
-      if (filterVal !== 'all') params.set('action', filterVal);
-      if (searchVal.trim()) params.set('search', searchVal.trim());
-      const res = await apiGet<{ entries: AuditLogEntry[] }>(
-        `/api/audit?${params.toString()}`,
-      );
-      setAuditEntries(res.entries || []);
-    } catch {
-      // Ignore transient error
-    } finally {
-      setAuditLoading(false);
-    }
-  };
-
-  useEffect(() => {
-    void loadAudit('', auditFilter);
-  }, [serverName, auditFilter]);
 
   useEffect(() => {
     const updateIndicator = () => {
@@ -195,17 +128,12 @@ export function SettingsTab({
       cancelAnimationFrame(raf);
       window.removeEventListener('resize', updateIndicator);
     };
-  }, [subTab, serverName, canManageUsers, canManageNodes]);
+  }, [subTab, serverName]);
 
-  if (!serverName && !canManageNodes && !canManageUsers) return null;
-
-  const jumpTo = (id: string) => {
-    document.getElementById(id)?.scrollIntoView({ behavior: 'smooth', block: 'start' });
-  };
+  if (!serverName) return null;
 
   const handleSaveQuickSettings = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!serverName) return;
     setSavingQuick(true);
     try {
       await apiPost('/api/servers/quick-settings/set', {
@@ -221,7 +149,6 @@ export function SettingsTab({
   };
 
   const handleRenameServer = async () => {
-    if (!serverName) return;
     const res = await onConfirm({
       title: `เปลี่ยนชื่อเซิร์ฟเวอร์ "${serverName}"`,
       description: 'ระบบจะปิดเซิร์ฟเวอร์อัตโนมัติ (ถ้าเปิดอยู่) ก่อนเปลี่ยนชื่อโฟลเดอร์ ห้ามมีเว้นวรรค',
@@ -247,7 +174,6 @@ export function SettingsTab({
   };
 
   const handleDeleteServer = async () => {
-    if (!serverName) return;
     const res = await onConfirm({
       title: `ลบเซิร์ฟเวอร์ "${serverName}" ถาวร`,
       description:
@@ -272,6 +198,227 @@ export function SettingsTab({
     }
   };
 
+  const subTabs = [
+    {
+      id: 'general' as const,
+      desktopLabel: 'ทั่วไป & เกมเพลย์',
+      mobileLabel: 'ทั่วไป',
+    },
+    {
+      id: 'network' as const,
+      desktopLabel: 'เครือข่าย & ชวนเพื่อน',
+      mobileLabel: 'เครือข่าย',
+    },
+    {
+      id: 'properties' as const,
+      desktopLabel: 'Properties',
+      mobileLabel: 'Properties',
+    },
+    {
+      id: 'diagnostics' as const,
+      desktopLabel: 'ประสิทธิภาพ / Crash',
+      mobileLabel: 'Crash',
+    },
+  ] as const;
+
+  const quickSettingsSection = (
+    <section id="section-quick" className="panel space-y-4">
+      <div className="flex items-center justify-between gap-2">
+        <h2 className="text-base font-semibold m-0">เกมเพลย์</h2>
+        <span className="text-[11px] text-[var(--text-muted)]">server.properties</span>
+      </div>
+
+      <form onSubmit={handleSaveQuickSettings} className="space-y-4">
+        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3 text-xs">
+          <div>
+            <label className="block text-slate-300 mb-1">โหมดเกม</label>
+            <select
+              className="input"
+              disabled={!canManageServers || savingQuick}
+              value={quickSettings.gamemode}
+              onChange={(e) =>
+                setQuickSettings((p) => ({ ...p, gamemode: e.target.value }))
+              }
+            >
+              <option value="survival">Survival</option>
+              <option value="creative">Creative</option>
+              <option value="adventure">Adventure</option>
+              <option value="spectator">Spectator</option>
+            </select>
+          </div>
+
+          <div>
+            <label className="block text-slate-300 mb-1">ความยาก</label>
+            <select
+              className="input"
+              disabled={!canManageServers || savingQuick}
+              value={quickSettings.difficulty}
+              onChange={(e) =>
+                setQuickSettings((p) => ({ ...p, difficulty: e.target.value }))
+              }
+            >
+              <option value="peaceful">Peaceful</option>
+              <option value="easy">Easy</option>
+              <option value="normal">Normal</option>
+              <option value="hard">Hard</option>
+            </select>
+          </div>
+
+          <div>
+            <label className="block text-slate-300 mb-1">ผู้เล่นสูงสุด</label>
+            <input
+              type="number"
+              min={1}
+              disabled={!canManageServers || savingQuick}
+              className="input tabular-nums"
+              value={quickSettings['max-players']}
+              onChange={(e) =>
+                setQuickSettings((p) => ({ ...p, 'max-players': e.target.value }))
+              }
+            />
+          </div>
+
+          <div>
+            <label className="block text-slate-300 mb-1">
+              กันทุบจุดเกิด (บล็อก)
+            </label>
+            <input
+              type="number"
+              min={0}
+              disabled={!canManageServers || savingQuick}
+              className="input tabular-nums"
+              value={quickSettings['spawn-protection']}
+              onChange={(e) =>
+                setQuickSettings((p) => ({
+                  ...p,
+                  'spawn-protection': e.target.value,
+                }))
+              }
+            />
+          </div>
+
+          <div>
+            <label className="block text-slate-300 mb-1">PvP</label>
+            <select
+              className="input"
+              disabled={!canManageServers || savingQuick}
+              value={quickSettings.pvp}
+              onChange={(e) =>
+                setQuickSettings((p) => ({ ...p, pvp: e.target.value }))
+              }
+            >
+              <option value="true">เปิด</option>
+              <option value="false">ปิด</option>
+            </select>
+          </div>
+
+          <div>
+            <label className="block text-slate-300 mb-1">ไอดีเถื่อน</label>
+            <select
+              className="input"
+              disabled={!canManageServers || savingQuick}
+              value={quickSettings['online-mode']}
+              onChange={(e) =>
+                setQuickSettings((p) => ({
+                  ...p,
+                  'online-mode': e.target.value,
+                }))
+              }
+            >
+              <option value="false">อนุญาต</option>
+              <option value="true">เฉพาะไอดีแท้</option>
+            </select>
+            <span className="text-[11px] text-amber-300/85 mt-1 block">
+              * มีผลหลังรีสตาร์ต
+            </span>
+          </div>
+
+          <div>
+            <label className="block text-slate-300 mb-1">อนุญาตการบิน</label>
+            <select
+              className="input"
+              disabled={!canManageServers || savingQuick}
+              value={quickSettings['allow-flight']}
+              onChange={(e) =>
+                setQuickSettings((p) => ({
+                  ...p,
+                  'allow-flight': e.target.value,
+                }))
+              }
+            >
+              <option value="true">เปิด</option>
+              <option value="false">ปิด</option>
+            </select>
+          </div>
+
+          <div>
+            <label className="block text-slate-300 mb-1">Whitelist</label>
+            <select
+              className="input"
+              disabled={!canManageServers || savingQuick}
+              value={quickSettings['white-list']}
+              onChange={(e) =>
+                setQuickSettings((p) => ({ ...p, 'white-list': e.target.value }))
+              }
+            >
+              <option value="false">ปิด</option>
+              <option value="true">เปิด</option>
+            </select>
+          </div>
+        </div>
+
+        <div className="flex items-center justify-between gap-2">
+          {!canManageServers ? (
+            <span className="text-xs text-amber-300">
+              เฉพาะ Owner/Admin แก้ไขได้
+            </span>
+          ) : (
+            <span />
+          )}
+          <TactileButton
+            type="submit"
+            className="btn btn-primary"
+            pending={savingQuick}
+            pendingText="กำลังบันทึก..."
+            disabled={!canManageServers}
+          >
+            <Icons.Check size={16} />
+            <span>บันทึก</span>
+          </TactileButton>
+        </div>
+      </form>
+    </section>
+  );
+
+  const dangerSection = canManageServers ? (
+    <section
+      id="section-danger"
+      className="panel border-red-500/35 bg-red-950/10 space-y-3"
+    >
+      <h2 className="text-base font-semibold text-red-300 m-0">
+        เปลี่ยนชื่อหรือลบเซิร์ฟ
+      </h2>
+      <div className="flex flex-wrap items-center gap-3">
+        <TactileButton
+          type="button"
+          className="btn btn-warning"
+          onClick={handleRenameServer}
+        >
+          <Icons.Edit size={15} />
+          <span>เปลี่ยนชื่อ</span>
+        </TactileButton>
+        <TactileButton
+          type="button"
+          className="btn btn-danger"
+          onClick={handleDeleteServer}
+        >
+          <Icons.Trash size={15} />
+          <span>ลบเซิร์ฟ</span>
+        </TactileButton>
+      </div>
+    </section>
+  ) : null;
+
   return (
     <div className="space-y-4">
       {/* Settings Sub-Tab Navigation with GPU Indicator */}
@@ -282,48 +429,7 @@ export function SettingsTab({
           role="tablist"
           aria-label="แท็บย่อยตั้งค่าเซิร์ฟเวอร์"
         >
-          {(
-            [
-              {
-                id: 'general' as const,
-                desktopLabel: 'ตั้งค่าหลัก & JVM',
-                mobileLabel: 'หลัก & JVM',
-              },
-              {
-                id: 'properties' as const,
-                desktopLabel: 'server.properties ทั้งหมด',
-                mobileLabel: 'Properties',
-              },
-              {
-                id: 'diagnostics' as const,
-                desktopLabel: 'วิเคราะห์ Crash & ลดแลค',
-                mobileLabel: 'Crash & ลดแลค',
-              },
-              ...(canManageUsers
-                ? [
-                    {
-                      id: 'staff' as const,
-                      desktopLabel: 'สิทธิ์ผู้ใช้งาน (Staff)',
-                      mobileLabel: 'Staff',
-                    },
-                  ]
-                : []),
-              {
-                id: 'network' as const,
-                desktopLabel: 'เครือข่าย (Radmin / LAN)',
-                mobileLabel: 'เครือข่าย',
-              },
-              ...(canManageNodes
-                ? [
-                    {
-                      id: 'nodes' as const,
-                      desktopLabel: 'เครื่องลูก & รีโมต',
-                      mobileLabel: 'เครื่องลูก',
-                    },
-                  ]
-                : []),
-            ] as const
-          ).map((tab) => {
+          {subTabs.map((tab) => {
             const active = subTab === tab.id;
             return (
               <button
@@ -348,26 +454,7 @@ export function SettingsTab({
         </div>
       </section>
 
-      {subTab === 'nodes' && canManageNodes ? (
-        <RemoteNodesView
-          activeNodeId={activeNodeId}
-          externalNodes={remoteNodes}
-          onSelectNode={onSelectNode || (() => {})}
-          onNodesUpdated={onNodesUpdated}
-          onConfirm={onConfirm}
-          onToast={onToast}
-        />
-      ) : subTab === 'staff' && canManageUsers ? (
-        <StaffUsersView
-          currentUsername={currentUser?.username || 'owner'}
-          onConfirm={onConfirm}
-          onToast={onToast}
-        />
-      ) : !serverName ? (
-        <section className="panel p-6 text-center text-xs sm:text-sm text-slate-400">
-          ยังไม่มีเซิร์ฟเวอร์ในเครื่องนี้ — สามารถสร้างเซิร์ฟเวอร์ใหม่หรือสลับเครื่องลูกได้
-        </section>
-      ) : subTab === 'network' ? (
+      {subTab === 'network' ? (
         <NetworkShareView
           serverName={serverName}
           canManageServers={canManageServers}
@@ -391,326 +478,48 @@ export function SettingsTab({
         />
       ) : (
         <>
-          {/* Quick Section Jump Bar */}
-      <div className="panel py-2.5 px-3 flex flex-wrap items-center justify-between gap-2">
-        <div className="flex flex-wrap items-center gap-1.5">
-          {(
-            [
-              ['section-motd', 'MOTD & ไอคอน'],
-              ['section-jvm', 'JVM & RAM'],
-              ['section-quick', 'ตั้งค่าเกม'],
-              ['section-audit', 'Audit Log'],
-              ...(canManageServers
-                ? ([['section-danger', 'Danger Zone']] as const)
-                : []),
-            ] as const
-          ).map(([id, label]) => (
-            <TactileButton
-              key={id}
-              type="button"
-              className="btn btn-xs btn-secondary"
-              onClick={() => jumpTo(id)}
-            >
-              {label}
-            </TactileButton>
-          ))}
-        </div>
-
-        <div className="text-xs flex items-center gap-2">
-          <span className="text-slate-400">Discord Webhook:</span>
-          <span
-            className={`px-2 py-0.5 rounded-full border font-medium ${
-              discordWebhookConfigured
-                ? 'bg-emerald-500/15 text-emerald-300 border-emerald-500/35'
-                : 'bg-slate-800 text-slate-400 border-slate-700'
-            }`}
-          >
-            {discordWebhookConfigured ? 'เชื่อมต่อแล้ว' : 'ไม่ได้ตั้งค่าผ่าน .env'}
-          </span>
-        </div>
-      </div>
-
-      {/* 1. Live MOTD + 64x64 Icon */}
-      <MotdAndIconCard
-        serverName={serverName}
-        summary={summary}
-        onToast={onToast}
-      />
-
-      {/* 2. Aikar's JVM Flags & RAM */}
-      <JvmFlagsCard
-        serverName={serverName}
-        summary={summary}
-        onConfirm={onConfirm}
-        onToast={onToast}
-      />
-
-      {/* 3. Quick Settings */}
-      <section id="section-quick" className="panel space-y-4">
-        <h2 className="text-base font-semibold m-0">
-          3. ตั้งค่าเกมด่วน (server.properties)
-        </h2>
-
-        <form onSubmit={handleSaveQuickSettings} className="space-y-4">
-          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3 text-xs">
-            <div>
-              <label className="block text-slate-400 mb-1">โหมดเกม (Gamemode)</label>
-              <select
-                className="input"
-                value={quickSettings.gamemode}
-                onChange={(e) =>
-                  setQuickSettings((p) => ({ ...p, gamemode: e.target.value }))
-                }
-              >
-                <option value="survival">Survival</option>
-                <option value="creative">Creative</option>
-                <option value="adventure">Adventure</option>
-                <option value="spectator">Spectator</option>
-              </select>
+          {/* 1. ทั่วไป (MOTD & ไอคอน + จัดการเซิร์ฟ) */}
+          <div className="space-y-3">
+            <div className="text-xs font-semibold uppercase tracking-wider text-[var(--text-muted)] px-1">
+              ทั่วไป
             </div>
-
-            <div>
-              <label className="block text-slate-400 mb-1">ความยาก (Difficulty)</label>
-              <select
-                className="input"
-                value={quickSettings.difficulty}
-                onChange={(e) =>
-                  setQuickSettings((p) => ({ ...p, difficulty: e.target.value }))
-                }
-              >
-                <option value="peaceful">Peaceful</option>
-                <option value="easy">Easy</option>
-                <option value="normal">Normal</option>
-                <option value="hard">Hard</option>
-              </select>
-            </div>
-
-            <div>
-              <label className="block text-slate-400 mb-1">ผู้เล่นสูงสุด (Max Players)</label>
-              <input
-                type="number"
-                min={1}
-                className="input tabular-nums"
-                value={quickSettings['max-players']}
-                onChange={(e) =>
-                  setQuickSettings((p) => ({ ...p, 'max-players': e.target.value }))
-                }
-              />
-            </div>
-
-            <div>
-              <label className="block text-slate-400 mb-1">Spawn Protection (บล็อก)</label>
-              <input
-                type="number"
-                min={0}
-                className="input tabular-nums"
-                value={quickSettings['spawn-protection']}
-                onChange={(e) =>
-                  setQuickSettings((p) => ({
-                    ...p,
-                    'spawn-protection': e.target.value,
-                  }))
-                }
-              />
-            </div>
-
-            <div>
-              <label className="block text-slate-400 mb-1">PvP</label>
-              <select
-                className="input"
-                value={quickSettings.pvp}
-                onChange={(e) =>
-                  setQuickSettings((p) => ({ ...p, pvp: e.target.value }))
-                }
-              >
-                <option value="true">เปิด (true)</option>
-                <option value="false">ปิด (false)</option>
-              </select>
-            </div>
-
-            <div>
-              <label className="block text-slate-400 mb-1">Allow Flight</label>
-              <select
-                className="input"
-                value={quickSettings['allow-flight']}
-                onChange={(e) =>
-                  setQuickSettings((p) => ({ ...p, 'allow-flight': e.target.value }))
-                }
-              >
-                <option value="true">เปิด (true)</option>
-                <option value="false">ปิด (false)</option>
-              </select>
-            </div>
-
-            <div>
-              <label className="block text-slate-400 mb-1">Whitelist</label>
-              <select
-                className="input"
-                value={quickSettings['white-list']}
-                onChange={(e) =>
-                  setQuickSettings((p) => ({ ...p, 'white-list': e.target.value }))
-                }
-              >
-                <option value="false">ปิด (false)</option>
-                <option value="true">เปิด (true)</option>
-              </select>
-            </div>
-          </div>
-
-          <div className="flex items-center justify-between gap-2">
-            {!canManageServers ? (
-              <span className="text-xs text-amber-300">
-                สิทธิ์ระดับ {currentUser?.role || 'staff'} ดูการตั้งค่าได้อย่างเดียว (เฉพาะ Owner/Admin แก้ไขได้)
-              </span>
-            ) : (
-              <span />
-            )}
-            <TactileButton
-              type="submit"
-              className="btn btn-primary"
-              pending={savingQuick}
-              pendingText="กำลังบันทึก..."
-              disabled={!canManageServers}
-            >
-              <Icons.Check size={16} />
-              <span>บันทึกการตั้งค่า</span>
-            </TactileButton>
-          </div>
-        </form>
-      </section>
-
-      {/* 4. Searchable SQLite Audit Log */}
-      <section id="section-audit" className="panel space-y-3">
-        <div className="flex flex-wrap items-center justify-between gap-2">
-          <h2 className="text-base font-semibold m-0">
-            4. ประวัติการใช้งานระบบ (SQLite Audit Log)
-          </h2>
-          <TactileButton
-            type="button"
-            className="btn btn-sm btn-secondary"
-            pending={auditLoading}
-            onClick={() => loadAudit(auditSearch, auditFilter)}
-          >
-            <Icons.Refresh size={14} />
-            <span>รีเฟรช</span>
-          </TactileButton>
-        </div>
-
-        <div className="flex flex-wrap items-center gap-2">
-          <div className="flex flex-wrap items-center gap-1">
-            {(
-              [
-                ['all', 'ทั้งหมด'],
-                ['server.', 'POWER/CONFIG'],
-                ['file.', 'FILE'],
-                ['backup.', 'BACKUP'],
-                ['player.', 'PLAYER'],
-                ['mod.', 'MODS'],
-                ['login', 'AUTH'],
-              ] as const
-            ).map(([val, label]) => (
-              <TactileButton
-                key={val}
-                type="button"
-                className={`btn btn-xs ${auditFilter === val ? 'btn-primary' : 'btn-secondary'}`}
-                onClick={() => setAuditFilter(val)}
-              >
-                {label}
-              </TactileButton>
-            ))}
-          </div>
-
-          <form
-            className="flex items-center gap-1.5 flex-1 min-w-[200px]"
-            onSubmit={(e) => {
-              e.preventDefault();
-              void loadAudit(auditSearch, auditFilter);
-            }}
-          >
-            <input
-              type="search"
-              className="input !min-h-[34px] text-xs"
-              placeholder="ค้นหาการกระทำ, IP, รายละเอียด..."
-              value={auditSearch}
-              onChange={(e) => setAuditSearch(e.target.value)}
+            <MotdAndIconCard
+              serverName={serverName}
+              summary={summary}
+              onToast={onToast}
             />
-            <TactileButton type="submit" className="btn btn-xs btn-primary">
-              ค้นหา
-            </TactileButton>
-          </form>
-        </div>
+          </div>
 
-        {auditEntries.length === 0 ? (
-          <div className="py-8 text-center text-sm text-slate-400">
-            ไม่พบบันทึก Audit Log ที่ตรงเงื่อนไข
+          {/* 2. เกมเพลย์ & เครือข่าย */}
+          <div className="space-y-3">
+            <div className="text-xs font-semibold uppercase tracking-wider text-[var(--text-muted)] px-1">
+              เกมเพลย์ &amp; เครือข่าย
+            </div>
+            {quickSettingsSection}
           </div>
-        ) : (
-          <div className="overflow-x-auto max-h-72 overflow-y-auto border border-slate-800 rounded-lg">
-            <table className="w-full text-left text-xs border-collapse">
-              <thead className="bg-[#0d1218] text-slate-400 sticky top-0">
-                <tr>
-                  <th className="p-2.5 border-b border-slate-800">เวลา</th>
-                  <th className="p-2.5 border-b border-slate-800">การกระทำ</th>
-                  <th className="p-2.5 border-b border-slate-800">เซิร์ฟเวอร์</th>
-                  <th className="p-2.5 border-b border-slate-800">IP</th>
-                  <th className="p-2.5 border-b border-slate-800">รายละเอียด</th>
-                </tr>
-              </thead>
-              <tbody className="divide-y divide-slate-800/70">
-                {auditEntries.map((entry) => (
-                  <tr key={entry.id} className="hover:bg-slate-800/30">
-                    <td className="p-2.5 whitespace-nowrap tabular-nums text-slate-400">
-                      {new Date(entry.time).toLocaleString('th-TH')}
-                    </td>
-                    <td className="p-2.5 mono font-medium text-blue-300">
-                      {entry.action}
-                    </td>
-                    <td className="p-2.5 text-slate-200">
-                      {entry.serverName || '-'}
-                    </td>
-                    <td className="p-2.5 mono text-slate-400">{entry.ip}</td>
-                    <td className="p-2.5 mono text-slate-400 max-w-xs truncate">
-                      {Object.keys(entry.details || {}).length
-                        ? JSON.stringify(entry.details)
-                        : '-'}
-                    </td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
-        )}
-      </section>
 
-      {/* 5. Danger Zone (Owner / Admin Only) */}
-      {canManageServers ? (
-        <section
-          id="section-danger"
-          className="panel border-red-500/35 bg-red-950/10 space-y-3"
-        >
-          <h2 className="text-base font-semibold text-red-300 m-0">
-            5. Danger Zone (เปลี่ยนชื่อ / ลบเซิร์ฟเวอร์)
-          </h2>
-          <div className="flex flex-wrap items-center gap-3">
-            <TactileButton
-              type="button"
-              className="btn btn-warning"
-              onClick={handleRenameServer}
-            >
-              <Icons.Edit size={15} />
-              <span>เปลี่ยนชื่อเซิร์ฟเวอร์</span>
-            </TactileButton>
-            <TactileButton
-              type="button"
-              className="btn btn-danger"
-              onClick={handleDeleteServer}
-            >
-              <Icons.Trash size={15} />
-              <span>ลบเซิร์ฟเวอร์นี้</span>
-            </TactileButton>
+          {/* 3. ประสิทธิภาพ / RAM & JVM */}
+          <div className="space-y-3">
+            <div className="text-xs font-semibold uppercase tracking-wider text-[var(--text-muted)] px-1">
+              ประสิทธิภาพ / RAM &amp; JVM
+            </div>
+            <details className="rounded-xl border border-[var(--border-default)] bg-[var(--bg-surface)] p-4 space-y-3">
+              <summary className="text-sm font-semibold text-[var(--text-primary)] cursor-pointer select-none">
+                RAM &amp; JVM
+              </summary>
+              <div className="pt-2">
+                <JvmFlagsCard
+                  serverName={serverName}
+                  summary={summary}
+                  onConfirm={onConfirm}
+                  onToast={onToast}
+                />
+              </div>
+            </details>
           </div>
-        </section>
-      ) : null}
+
+          {/* 4. เปลี่ยนชื่อหรือลบเซิร์ฟ */}
+          {dangerSection}
         </>
       )}
     </div>

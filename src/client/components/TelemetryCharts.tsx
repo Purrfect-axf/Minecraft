@@ -56,7 +56,7 @@ function SvgLineChart({
   secondaryColor,
   secondaryMaxY = 20,
   thresholds = [],
-  height = 76,
+  height = 88,
 }: MiniChartProps) {
   const [hoverIdx, setHoverIdx] = useState<number | null>(null);
   const width = 320;
@@ -109,14 +109,16 @@ function SvgLineChart({
 
   return (
     <div
-      className="rounded-lg border p-3 relative"
+      className="rounded-xl border p-3 relative"
       style={{
-        backgroundColor: 'var(--bg-surface)',
-        borderColor: 'var(--border-subtle)',
+        backgroundColor: 'var(--bg-secondary)',
+        borderColor: 'var(--border-default)',
       }}
     >
-      <div className="flex items-center justify-between gap-2 mb-1.5">
-        <span className="text-xs font-medium text-slate-400">{title}</span>
+      <div className="flex items-center justify-between gap-2 mb-2">
+        <span className="text-xs font-medium text-[var(--text-secondary)]">
+          {title}
+        </span>
         <span className="text-xs font-semibold tabular-nums">{headerRight}</span>
       </div>
 
@@ -151,7 +153,7 @@ function SvgLineChart({
                 y1={y}
                 y2={y}
                 stroke={t.color}
-                strokeOpacity={0.55}
+                strokeOpacity={0.35}
                 strokeWidth={1}
                 strokeDasharray="4 4"
               />
@@ -169,7 +171,7 @@ function SvgLineChart({
           ) : null}
 
           {areaPath ? (
-            <path d={areaPath} fill={strokeColor} fillOpacity={0.12} />
+            <path d={areaPath} fill={strokeColor} fillOpacity={0.14} />
           ) : null}
 
           {linePath ? (
@@ -207,8 +209,8 @@ function SvgLineChart({
             {unit}
           </div>
         ) : points.length === 0 ? (
-          <div className="absolute inset-0 flex items-center justify-center text-xs text-slate-500">
-            กำลังรอข้อมูล Telemetry...
+          <div className="absolute inset-0 flex items-center justify-center text-xs text-[var(--text-muted)]">
+            รอข้อมูล...
           </div>
         ) : null}
       </div>
@@ -221,15 +223,17 @@ export function TelemetryCharts({
   latestSample,
   activeServer,
   activeSummary,
+  alwaysExpanded = false,
 }: {
   liveSamples: TelemetrySample[];
   latestSample: TelemetrySample | null;
   activeServer: string | null;
   activeSummary: ServerSummary | null;
+  alwaysExpanded?: boolean;
 }) {
   const [range, setRange] = useState<TelemetryRange>('2m');
   const [historySamples, setHistorySamples] = useState<TelemetrySample[]>([]);
-  const [mobileExpanded, setMobileExpanded] = useState(false);
+  const [mobileExpanded, setMobileExpanded] = useState(alwaysExpanded);
 
   useEffect(() => {
     if (range === '2m') return;
@@ -267,7 +271,11 @@ export function TelemetryCharts({
   const hasAnyTps = useMemo(() => {
     if (currentMetrics?.tpsSupported && currentMetrics.tps !== null) return true;
     if (!activeServer) return false;
-    return samples.some((s) => s.servers?.[activeServer]?.tps !== null && s.servers?.[activeServer]?.tps !== undefined);
+    return samples.some(
+      (s) =>
+        s.servers?.[activeServer]?.tps !== null &&
+        s.servers?.[activeServer]?.tps !== undefined,
+    );
   }, [activeServer, currentMetrics, samples]);
 
   const cpuPoints = useMemo(
@@ -303,7 +311,7 @@ export function TelemetryCharts({
   const latestTps = currentMetrics?.tps ?? activeSummary?.tps ?? null;
 
   const tpsHeader = !activeServer ? (
-    <span className="text-slate-400">ไม่ได้เลือกเซิร์ฟเวอร์</span>
+    <span className="text-[var(--text-secondary)]">ไม่ได้เลือกเซิร์ฟ</span>
   ) : hasAnyTps && latestTps !== null ? (
     <span>
       <span
@@ -318,30 +326,43 @@ export function TelemetryCharts({
       >
         TPS {latestTps.toFixed(1)}
       </span>{' '}
-      <span className="text-slate-400">• {playersOnline}/{playersMax} คน</span>
+      <span className="text-[var(--text-secondary)]">
+        • {playersOnline}/{playersMax}
+      </span>
     </span>
   ) : (
-    <span className="inline-flex items-center gap-2">
-      <span className="text-slate-300">{playersOnline}/{playersMax} คน</span>
+    <span className="inline-flex items-center gap-1.5">
+      <span className="text-[var(--text-primary)]">
+        {playersOnline}/{playersMax} คน
+      </span>
       <span
-        className="text-[11px] px-1.5 py-0.5 rounded border"
+        className="text-[10px] px-1.5 py-0.5 rounded border"
         style={{
-          color: 'var(--text-muted)',
+          color: 'var(--text-secondary)',
           backgroundColor: 'var(--bg-elevated)',
-          borderColor: 'var(--border-subtle)',
+          borderColor: 'var(--border-default)',
         }}
       >
-        N/A (Vanilla)
+        Vanilla
       </span>
     </span>
   );
 
   const chartsGrid = (chartHeight: number) => (
-    <div className="grid grid-cols-1 lg:grid-cols-3 gap-3">
+    <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
       <SvgLineChart
-        title="Host CPU"
+        title="CPU"
         headerRight={
-          <span style={{ color: latestCpu > 85 ? 'var(--status-starting)' : 'var(--text-primary)' }}>
+          <span
+            style={{
+              color:
+                latestCpu > 85
+                  ? 'var(--status-crashed)'
+                  : latestCpu > 75
+                    ? 'var(--status-starting)'
+                    : 'var(--text-primary)',
+            }}
+          >
             {latestCpu.toFixed(1)}%
           </span>
         }
@@ -354,10 +375,19 @@ export function TelemetryCharts({
       />
 
       <SvgLineChart
-        title="Host RAM"
+        title="RAM"
         headerRight={
-          <span style={{ color: latestRamPct > 85 ? 'var(--status-crashed)' : 'var(--text-primary)' }}>
-            {latestRamUsed.toFixed(1)} / {latestRamTotal.toFixed(1)} GB ({latestRamPct.toFixed(0)}%)
+          <span
+            style={{
+              color:
+                latestRamPct > 85
+                  ? 'var(--status-crashed)'
+                  : latestRamPct > 75
+                    ? 'var(--status-starting)'
+                    : 'var(--text-primary)',
+            }}
+          >
+            {latestRamUsed.toFixed(1)}/{latestRamTotal.toFixed(0)} GB ({latestRamPct.toFixed(0)}%)
           </span>
         }
         points={ramPoints}
@@ -369,7 +399,7 @@ export function TelemetryCharts({
       />
 
       <SvgLineChart
-        title={hasAnyTps ? 'Server TPS / ผู้เล่น' : 'ผู้เล่นออนไลน์'}
+        title={hasAnyTps ? 'TPS / ผู้เล่น' : 'ผู้เล่น'}
         headerRight={tpsHeader}
         points={serverPoints}
         maxY={hasAnyTps ? 20 : Math.max(5, playersMax)}
@@ -391,12 +421,12 @@ export function TelemetryCharts({
   );
 
   const rangeControls = (
-    <div className="flex items-center gap-1" role="group" aria-label="ช่วงเวลากราฟ Telemetry">
+    <div className="flex items-center gap-1" role="group" aria-label="ช่วงเวลากราฟ">
       {(
         [
-          ['2m', '2 นาทีสด'],
-          ['15m', '15 นาที'],
-          ['1h', '1 ชม.'],
+          ['2m', '2m'],
+          ['15m', '15m'],
+          ['1h', '1h'],
         ] as Array<[TelemetryRange, string]>
       ).map(([val, label]) => (
         <TactileButton
@@ -413,9 +443,23 @@ export function TelemetryCharts({
     </div>
   );
 
+  if (alwaysExpanded) {
+    return (
+      <section className="panel space-y-3 h-full">
+        <div className="flex items-center justify-between gap-2">
+          <h2 className="text-sm font-semibold m-0 flex items-center gap-2 text-[var(--text-primary)]">
+            <Icons.Activity size={16} className="text-[var(--accent-light)]" />
+            <span>กราฟประสิทธิภาพ</span>
+          </h2>
+          {rangeControls}
+        </div>
+        {chartsGrid(96)}
+      </section>
+    );
+  }
+
   return (
     <section className="space-y-2.5">
-      {/* Mobile LAN (<1024px) collapsible 1-line summary bar */}
       <div className="lg:hidden">
         <button
           type="button"
@@ -423,11 +467,11 @@ export function TelemetryCharts({
           className="w-full flex items-center justify-between gap-2 px-3 py-2.5 rounded-lg border text-xs font-medium cursor-pointer"
           style={{
             backgroundColor: 'var(--bg-surface)',
-            borderColor: 'var(--border-subtle)',
+            borderColor: 'var(--border-default)',
           }}
         >
           <span className="tabular-nums truncate">
-            CPU <strong className="text-slate-100">{latestCpu.toFixed(0)}%</strong> •{' '}
+            CPU <strong className="text-[var(--text-primary)]">{latestCpu.toFixed(0)}%</strong> •{' '}
             RAM{' '}
             <strong
               style={{
@@ -443,11 +487,11 @@ export function TelemetryCharts({
               </>
             ) : (
               <>
-                ผู้เล่น <strong className="text-slate-100">{playersOnline}/{playersMax}</strong>
+                ผู้เล่น <strong className="text-[var(--text-primary)]">{playersOnline}/{playersMax}</strong>
               </>
             )}
           </span>
-          <span className="inline-flex items-center gap-1 text-slate-400 shrink-0">
+          <span className="inline-flex items-center gap-1 text-[var(--text-secondary)] shrink-0">
             กราฟ {mobileExpanded ? <Icons.ChevronUp size={14} /> : <Icons.ChevronDown size={14} />}
           </span>
         </button>
@@ -460,15 +504,14 @@ export function TelemetryCharts({
         ) : null}
       </div>
 
-      {/* Desktop (>=1024px) always-visible 3-chart Telemetry Strip */}
       <div className="hidden lg:block space-y-2">
         <div className="flex items-center justify-between gap-3">
-          <span className="text-xs font-semibold uppercase tracking-wider text-slate-400">
+          <span className="text-xs font-semibold uppercase tracking-wider text-[var(--text-secondary)]">
             Telemetry สด
           </span>
           {rangeControls}
         </div>
-        {chartsGrid(76)}
+        {chartsGrid(84)}
       </div>
     </section>
   );

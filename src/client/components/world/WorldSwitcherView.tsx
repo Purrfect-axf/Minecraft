@@ -270,10 +270,10 @@ export function WorldSwitcherView({
   return (
     <div className="space-y-4">
       {effectiveRunning ? (
-        <div className="rounded-lg border border-amber-500/40 bg-amber-500/10 px-3.5 py-2.5 text-xs text-amber-200 flex items-start gap-2">
-          <Icons.AlertTriangle size={16} className="shrink-0 text-amber-400 mt-0.5" />
+        <div className="rounded-lg border border-amber-500/40 bg-amber-500/10 px-3.5 py-2.5 text-xs text-amber-200 flex items-center gap-2">
+          <Icons.AlertTriangle size={16} className="shrink-0 text-amber-400" />
           <span>
-            เซิร์ฟเวอร์เปิดอยู่ — การสลับโลก สร้างโลกใหม่ หรือรีเซ็ตมิติ ต้องปิดเซิร์ฟเวอร์ให้สนิทก่อน
+            ปิดเซิร์ฟเวอร์ก่อนสลับโลกหรือรีเซ็ตมิติ
           </span>
         </div>
       ) : null}
@@ -287,14 +287,9 @@ export function WorldSwitcherView({
       {/* Header & Actions */}
       <section className="panel space-y-3">
         <div className="flex flex-wrap items-center justify-between gap-2">
-          <div>
-            <h3 className="text-sm font-semibold m-0">
-              โลกทั้งหมดในเซิร์ฟเวอร์ ({worlds.length})
-            </h3>
-            <p className="text-xs text-slate-400 m-0">
-              โลกหลักปัจจุบัน:{' '}
-              <strong className="text-slate-100">{activeWorld}</strong>
-            </p>
+          <div className="text-sm font-semibold">
+            โลกทั้งหมด ({worlds.length}) • ใช้งาน:{' '}
+            <strong className="text-emerald-300">{activeWorld}</strong>
           </div>
 
           <div className="flex flex-wrap items-center gap-2">
@@ -341,7 +336,7 @@ export function WorldSwitcherView({
             <div className="h-16 rounded-lg bg-[var(--bg-elevated)]" />
           </div>
         ) : worlds.length === 0 ? (
-          <div className="rounded-lg border border-slate-800 bg-[#0d1218] p-6 text-center text-xs text-slate-400">
+          <div className="rounded-lg border border-[var(--border-default)] bg-[var(--bg-input)] p-6 text-center text-xs text-slate-400">
             ยังไม่พบโฟลเดอร์โลกในเซิร์ฟเวอร์ (เปิดเซิร์ฟเวอร์ 1 ครั้งเพื่อให้เกมสร้างโลก หรืออัปโหลดไฟล์ .zip)
           </div>
         ) : (
@@ -352,7 +347,7 @@ export function WorldSwitcherView({
                 className={`rounded-lg border p-3 flex flex-wrap sm:flex-nowrap items-center justify-between gap-3 ${
                   w.isActive
                     ? 'border-emerald-500/45 bg-emerald-500/10'
-                    : 'border-slate-800 bg-[#0d1218]'
+                    : 'border-[var(--border-default)] bg-[var(--bg-input)]'
                 }`}
               >
                 <div className="min-w-0 space-y-1">
@@ -412,16 +407,12 @@ export function WorldSwitcherView({
           <span className="text-red-400 mt-0.5">
             <Icons.Flame size={18} />
           </span>
-          <div className="space-y-1">
+          <div className="space-y-0.5">
             <h3 className="text-sm font-semibold text-red-200 m-0">
-              Danger Zone — รีเซ็ตเฉพาะมิติ (Nether / The End)
+              รีเซ็ตมิติ ({activeWorld})
             </h3>
-            <p className="text-xs text-slate-300 m-0">
-              ความปลอดภัย: บังคับปิดเซิร์ฟเวอร์ + สร้าง Backup อัตโนมัติก่อนลบเสมอ (หาก Backup ล้มเหลว จะไม่ลบไฟล์)
-            </p>
             <p className="text-xs text-slate-400 m-0">
-              โลกเป้าหมายปัจจุบัน:{' '}
-              <strong className="text-slate-200">{activeWorld}</strong> — ลบเฉพาะมิติที่เลือก (รองรับทั้ง Paper และ Vanilla/Fabric ไม่กระทบ Overworld / level.dat / region/)
+              Backup อัตโนมัติก่อนลบ ไม่กระทบ Overworld
             </p>
           </div>
         </div>
@@ -467,7 +458,7 @@ export function WorldSwitcherView({
           }}
         >
           <div className="modal-box max-w-md p-5 overflow-hidden">
-            <div className="flex items-center justify-between gap-3 pb-3 border-b border-slate-800">
+            <div className="flex items-center justify-between gap-3 pb-3 border-b border-[var(--border-default)]">
               <h2 id="create-world-title" className="text-base font-semibold m-0">
                 สร้างโลกใหม่
               </h2>
@@ -504,7 +495,7 @@ export function WorldSwitcherView({
                 </p>
               </div>
 
-              <div className="flex items-center justify-end gap-2 pt-2 border-t border-slate-800">
+              <div className="flex items-center justify-end gap-2 pt-2 border-t border-[var(--border-default)]">
                 <TactileButton
                   type="button"
                   className="btn btn-sm btn-secondary"
@@ -540,7 +531,7 @@ export function WorldSwitcherView({
           }}
         >
           <div className="modal-box max-w-md p-5 overflow-hidden">
-            <div className="flex items-center justify-between gap-3 pb-3 border-b border-slate-800">
+            <div className="flex items-center justify-between gap-3 pb-3 border-b border-[var(--border-default)]">
               <h2 id="upload-world-title" className="text-base font-semibold m-0">
                 อัปโหลดโลก (.zip)
               </h2>
@@ -605,7 +596,7 @@ export function WorldSwitcherView({
               </div>
 
               {uploading ? (
-                <div className="rounded-lg border border-slate-800 bg-[#0d1218] p-3 space-y-2">
+                <div className="rounded-lg border border-[var(--border-default)] bg-[var(--bg-input)] p-3 space-y-2">
                   <div className="flex items-center justify-between text-xs text-slate-300">
                     <span>
                       {uploadPercent < 100
@@ -628,7 +619,7 @@ export function WorldSwitcherView({
                 </div>
               ) : null}
 
-              <div className="flex items-center justify-end gap-2 pt-2 border-t border-slate-800">
+              <div className="flex items-center justify-end gap-2 pt-2 border-t border-[var(--border-default)]">
                 <TactileButton
                   type="button"
                   className="btn btn-sm btn-secondary"

@@ -12,7 +12,11 @@ import { type DashboardConfig, saveEnvValues } from '../config.ts';
 import type { DashboardDatabase } from '../db/sqlite.ts';
 import { getPreferredLanIp, getRadminIp } from '../lib/fs-utils.ts';
 import type { ServerPaths } from '../lib/server-paths.ts';
-import type { SecurityManager } from '../middleware/auth.ts';
+import {
+  DEFAULT_SESSION_TTL_SECONDS,
+  type SecurityManager,
+} from '../middleware/auth.ts';
+import type { DiscoveryService } from '../services/discovery-service.ts';
 import type { NodeProxyService } from '../services/node-proxy-service.ts';
 import type { TelemetryService } from '../services/telemetry-service.ts';
 import {
@@ -84,6 +88,7 @@ export function createSetupRoutes({
   serverPaths,
   nodeProxyService,
   telemetryService,
+  discoveryService,
   getListeningPort,
 }: {
   config: DashboardConfig;
@@ -94,6 +99,7 @@ export function createSetupRoutes({
   serverPaths: ServerPaths;
   nodeProxyService: NodeProxyService;
   telemetryService?: TelemetryService;
+  discoveryService?: DiscoveryService;
   getListeningPort?: () => number;
 }) {
   const router = new Hono<AppEnv>();
@@ -112,6 +118,7 @@ export function createSetupRoutes({
     return c.json({
       success: true,
       setupRequired: Boolean(config.setupRequired),
+      defaultOwnerUsername: config.ownerUsername || 'owner',
       defaultNodeName: config.nodeName || os.hostname(),
       defaultServersPath: serverPaths.root,
       detectedHostIp: resolveReachableHost(config),
@@ -144,6 +151,7 @@ export function createSetupRoutes({
 
     const body = await readJsonBody<{
       password?: unknown;
+      ownerUsername?: unknown;
       nodeName?: unknown;
       serversPath?: unknown;
       enableRemoteOwner?: unknown;
@@ -159,6 +167,36 @@ export function createSetupRoutes({
         },
         400,
       );
+    }
+
+    const rawOwnerUsername =
+      typeof body.ownerUsername === 'string' ? body.ownerUsername.trim() : '';
+    let cleanOwnerUsername = 'owner';
+    if (rawOwnerUsername) {
+      if (
+        rawOwnerUsername.length < 2 ||
+        rawOwnerUsername.length > 32 ||
+        !/^[a-zA-Z0-9._-]+$/.test(rawOwnerUsername)
+      ) {
+        return c.json(
+          {
+            success: false,
+            error:
+              'ชื่อผู้ดูแลต้องยาว 2–32 ตัวอักษร และใช้ได้เฉพาะ a-z, A-Z, 0-9, ., _, -',
+          },
+          400,
+        );
+      }
+      if (db.getDashboardUserAuth(rawOwnerUsername)) {
+        return c.json(
+          {
+            success: false,
+            error: `ชื่อผู้ใช้ "${rawOwnerUsername}" ซ้ำกับบัญชีทีมงานที่มีอยู่แล้ว`,
+          },
+          409,
+        );
+      }
+      cleanOwnerUsername = rawOwnerUsername;
     }
 
     const rawNodeName =
@@ -238,14 +276,17 @@ export function createSetupRoutes({
         DASHBOARD_PASSWORD: password,
         MC_SERVERS_PATH: resolvedServersPath,
         NODE_NAME: cleanNodeName,
+        OWNER_USERNAME: cleanOwnerUsername,
       });
 
       serverPaths.setRootPath(resolvedServersPath);
       config.serversPath = resolvedServersPath;
       config.password = password;
+      config.ownerUsername = cleanOwnerUsername;
       config.nodeName = cleanNodeName;
       config.setupRequired = false;
       security.setPassword(password);
+      security.setOwnerUsername(cleanOwnerUsername);
 
       void telemetryService?.collectSample().catch(() => {});
 
@@ -286,10 +327,12 @@ export function createSetupRoutes({
         }
       }
 
+      discoveryService?.sendBeaconNow();
+
       const session = security.createOwnerSession();
       c.header(
         'Set-Cookie',
-        `dashboard_session=${session.token}; HttpOnly; SameSite=Strict; Path=/; Max-Age=43200`,
+        `dashboard_session=${session.token}; HttpOnly; SameSite=Strict; Path=/; Max-Age=${DEFAULT_SESSION_TTL_SECONDS}`,
       );
 
       try {

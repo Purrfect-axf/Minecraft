@@ -447,7 +447,7 @@ export function ContentDetailDrawer({
       >
         <div className="drawer-panel">
           {/* Header */}
-          <div className="px-4 sm:px-5 py-3.5 border-b border-slate-800 flex items-start justify-between gap-3 shrink-0">
+          <div className="px-4 sm:px-5 py-3.5 border-b border-[var(--border-default)] flex items-start justify-between gap-3 shrink-0">
             {project ? (
               <div className="flex items-start gap-3 min-w-0">
                 <ContentIcon
@@ -465,7 +465,7 @@ export function ContentDetailDrawer({
                         href={projectPageUrl}
                         target="_blank"
                         rel="noopener noreferrer"
-                        className="inline-flex items-center gap-1 text-xs px-2 py-0.5 rounded border border-slate-700 bg-[#0d1218] text-slate-300 hover:text-white"
+                        className="inline-flex items-center gap-1 text-xs px-2 py-0.5 rounded border border-[var(--border-default)] bg-[var(--bg-input)] text-slate-300 hover:text-white"
                       >
                         <span>{providerLabel}</span>
                         <Icons.ExternalLink size={12} />
@@ -535,7 +535,7 @@ export function ContentDetailDrawer({
             ) : project ? (
               <>
                 {/* Metadata Summary Grid */}
-                <div className="rounded-lg border border-slate-800 bg-[#0d1218] p-3.5 space-y-3">
+                <div className="rounded-lg border border-[var(--border-default)] bg-[var(--bg-input)] p-3.5 space-y-3">
                   <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 text-xs">
                     <div>
                       <div className="text-[11px] text-slate-500">ดาวน์โหลด</div>
@@ -572,7 +572,7 @@ export function ContentDetailDrawer({
                   <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 text-xs pt-2.5 border-t border-slate-800/80">
                     <div>
                       <span className="text-[11px] text-slate-500 block">
-                        ผู้พัฒนา (Author)
+                        ผู้พัฒนา
                       </span>
                       <span className="text-slate-200 font-medium break-words">
                         {authorText || 'ไม่ระบุ'}
@@ -580,7 +580,7 @@ export function ContentDetailDrawer({
                     </div>
                     <div>
                       <span className="text-[11px] text-slate-500 block">
-                        สัญญาอนุญาต (License)
+                        License
                       </span>
                       <span className="text-slate-200 font-medium">
                         {project.license
@@ -590,10 +590,10 @@ export function ContentDetailDrawer({
                     </div>
                     <div className="sm:col-span-2 flex flex-wrap items-center gap-2">
                       <span className="text-[11px] text-slate-500">Environment:</span>
-                      <span className="px-2 py-0.5 rounded border border-slate-700 bg-[#121922] text-slate-300">
+                      <span className="px-2 py-0.5 rounded border border-[var(--border-default)] bg-[var(--bg-secondary)] text-slate-300">
                         Server: {formatSideLabel(project.serverSide)}
                       </span>
-                      <span className="px-2 py-0.5 rounded border border-slate-700 bg-[#121922] text-slate-300">
+                      <span className="px-2 py-0.5 rounded border border-[var(--border-default)] bg-[var(--bg-secondary)] text-slate-300">
                         Client: {formatSideLabel(project.clientSide)}
                       </span>
                     </div>
@@ -637,7 +637,7 @@ export function ContentDetailDrawer({
                                 className={`text-[11px] px-1.5 py-0.5 rounded border mono ${
                                   matchesServer
                                     ? 'bg-emerald-500/15 text-emerald-300 border-emerald-500/40 font-semibold'
-                                    : 'bg-[#121922] text-slate-300 border-slate-700/80'
+                                    : 'bg-[var(--bg-secondary)] text-slate-300 border-slate-700/80'
                                 }`}
                                 title={
                                   matchesServer
@@ -653,7 +653,7 @@ export function ContentDetailDrawer({
                             <button
                               type="button"
                               onClick={() => setShowAllGameVersions((v) => !v)}
-                              className="text-[11px] text-sky-400 hover:text-sky-300 px-1.5 py-0.5 rounded border border-slate-700/80 bg-[#121922] cursor-pointer"
+                              className="text-[11px] text-blue-400 hover:text-blue-300 px-1.5 py-0.5 rounded border border-slate-700/80 bg-[var(--bg-secondary)] cursor-pointer"
                             >
                               {showAllGameVersions
                                 ? 'ย่อลง'
@@ -671,7 +671,7 @@ export function ContentDetailDrawer({
                           {displayProjectCategories.map((cat) => (
                             <span
                               key={cat}
-                              className="text-[11px] px-2 py-0.5 rounded border border-slate-700/80 bg-[#121922] text-slate-400"
+                              className="text-[11px] px-2 py-0.5 rounded border border-slate-700/80 bg-[var(--bg-secondary)] text-slate-400"
                             >
                               {cat}
                             </span>
@@ -701,7 +701,7 @@ export function ContentDetailDrawer({
                 ) : null}
 
                 {/* Drawer Inner Tabs (3 tabs) */}
-                <div className="flex flex-wrap items-center gap-2 border-b border-slate-800 pb-2">
+                <div className="flex flex-wrap items-center gap-2 border-b border-[var(--border-default)] pb-2">
                   <button
                     type="button"
                     onClick={() => setDrawerTab('body')}
@@ -736,14 +736,14 @@ export function ContentDetailDrawer({
                     <SafeMarkdown content={project.body || project.description} />
 
                     {externalLinks.length > 0 ? (
-                      <div className="pt-3 border-t border-slate-800 flex flex-wrap items-center gap-2 text-xs">
+                      <div className="pt-3 border-t border-[var(--border-default)] flex flex-wrap items-center gap-2 text-xs">
                         {externalLinks.map((lnk) => (
                           <a
                             key={lnk.label}
                             href={lnk.href}
                             target="_blank"
                             rel="noopener noreferrer"
-                            className="inline-flex items-center gap-1 px-2.5 py-1 rounded border border-slate-700 bg-[#0d1218] text-sky-300 hover:border-sky-500/60"
+                            className="inline-flex items-center gap-1 px-2.5 py-1 rounded border border-[var(--border-default)] bg-[var(--bg-input)] text-blue-300 hover:border-blue-500/60"
                           >
                             <span>{lnk.label}</span>
                             <Icons.ExternalLink size={11} />
@@ -754,7 +754,7 @@ export function ContentDetailDrawer({
                   </div>
                 ) : drawerTab === 'gallery' ? (
                   project.gallery.length === 0 ? (
-                    <div className="rounded-lg border border-slate-800 bg-[#0d1218] p-6 text-center text-xs text-slate-400">
+                    <div className="rounded-lg border border-[var(--border-default)] bg-[var(--bg-input)] p-6 text-center text-xs text-slate-400">
                       โปรเจกต์นี้ไม่มีรูปภาพในแกลเลอรี
                     </div>
                   ) : (
@@ -765,13 +765,13 @@ export function ContentDetailDrawer({
                         return (
                           <div
                             key={`${safeThumb}-${idx}`}
-                            className="rounded-lg border border-slate-800 bg-[#0d1218] overflow-hidden flex flex-col"
+                            className="rounded-lg border border-[var(--border-default)] bg-[var(--bg-input)] overflow-hidden flex flex-col"
                           >
                             <button
                               type="button"
                               title={item.title || `รูปภาพที่ ${idx + 1}`}
                               onClick={() => setLightboxIndex(idx)}
-                              className="group relative aspect-video w-full overflow-hidden bg-[#070a0e] border-0 p-0 cursor-pointer text-left"
+                              className="group relative aspect-video w-full overflow-hidden bg-[var(--bg-terminal)] border-0 p-0 cursor-pointer text-left"
                             >
                               <img
                                 src={safeThumb}
@@ -864,7 +864,7 @@ export function ContentDetailDrawer({
 
                     {/* Versions List */}
                     {filteredVersions.length === 0 ? (
-                      <div className="rounded-lg border border-slate-800 bg-[#0d1218] p-4 text-center space-y-2">
+                      <div className="rounded-lg border border-[var(--border-default)] bg-[var(--bg-input)] p-4 text-center space-y-2">
                         <p className="text-xs text-slate-400 m-0">
                           ไม่พบเวอร์ชันที่ตรงกับตัวกรองที่เลือก
                         </p>
@@ -911,7 +911,7 @@ export function ContentDetailDrawer({
                               className={`rounded-lg border p-2.5 transition-colors space-y-2 ${
                                 selected
                                   ? 'border-blue-500 bg-blue-500/10'
-                                  : 'border-slate-800 bg-[#0d1218] hover:border-slate-700'
+                                  : 'border-[var(--border-default)] bg-[var(--bg-input)] hover:border-[var(--border-default)]'
                               }`}
                             >
                               <label className="flex items-start gap-2.5 cursor-pointer">
@@ -972,7 +972,7 @@ export function ContentDetailDrawer({
                                             cur === ver.id ? null : ver.id,
                                           )
                                         }
-                                        className="inline-flex items-center gap-1 text-[11px] px-2 py-0.5 rounded border border-slate-700 bg-[#121922] text-slate-300 hover:text-white cursor-pointer"
+                                        className="inline-flex items-center gap-1 text-[11px] px-2 py-0.5 rounded border border-[var(--border-default)] bg-[var(--bg-secondary)] text-slate-300 hover:text-white cursor-pointer"
                                       >
                                         <Icons.FileText size={11} />
                                         <span>Changelog</span>
@@ -993,7 +993,7 @@ export function ContentDetailDrawer({
                                           type="button"
                                           title={`${h.algo}: ${h.value} (คลิกเพื่อคัดลอก)`}
                                           onClick={() => handleCopyHash(copyKey, h.value)}
-                                          className="inline-flex items-center gap-1 text-[10px] mono px-1.5 py-0.5 rounded border border-slate-700/80 bg-[#0b0f14] text-slate-400 hover:text-slate-100 hover:border-slate-500 cursor-pointer"
+                                          className="inline-flex items-center gap-1 text-[10px] mono px-1.5 py-0.5 rounded border border-slate-700/80 bg-[var(--bg-canvas)] text-slate-400 hover:text-slate-100 hover:border-slate-500 cursor-pointer"
                                         >
                                           {isCopied ? (
                                             <>
@@ -1019,7 +1019,7 @@ export function ContentDetailDrawer({
                                   </div>
 
                                   {changelogOpen ? (
-                                    <div className="rounded-md border border-slate-800 bg-[#080b0f] p-2.5 text-xs">
+                                    <div className="rounded-md border border-[var(--border-default)] bg-[var(--bg-terminal)] p-2.5 text-xs">
                                       <SafeMarkdown content={ver.changelog} />
                                     </div>
                                   ) : null}
@@ -1033,9 +1033,9 @@ export function ContentDetailDrawer({
 
                     {/* Required Dependencies Checklist */}
                     {requiredDeps.length > 0 ? (
-                      <div className="space-y-2 pt-2 border-t border-slate-800">
+                      <div className="space-y-2 pt-2 border-t border-[var(--border-default)]">
                         <div className="text-xs font-medium text-slate-300">
-                          Required Dependencies (ติ๊กติดตั้งอัตโนมัติเป็นค่าเริ่มต้น)
+                          Required Dependencies
                         </div>
                         <div className="space-y-1.5">
                           {requiredDeps.map((dep) => {
@@ -1044,7 +1044,7 @@ export function ContentDetailDrawer({
                             return (
                               <div
                                 key={dep.projectId}
-                                className="flex items-center justify-between gap-2 rounded-lg border border-slate-800 bg-[#0d1218] px-3 py-2 min-h-[44px]"
+                                className="flex items-center justify-between gap-2 rounded-lg border border-[var(--border-default)] bg-[var(--bg-input)] px-3 py-2 min-h-[44px]"
                               >
                                 <div className="flex items-center gap-2 min-w-0">
                                   <input
@@ -1059,7 +1059,7 @@ export function ContentDetailDrawer({
                                     <button
                                       type="button"
                                       onClick={() => onSelectProject(dep.projectId)}
-                                      className="text-xs font-medium text-sky-300 hover:text-sky-200 hover:underline truncate text-left bg-transparent border-0 p-0 cursor-pointer"
+                                      className="text-xs font-medium text-blue-300 hover:text-blue-200 hover:underline truncate text-left bg-transparent border-0 p-0 cursor-pointer"
                                       title="คลิกเพื่อดูรายละเอียด Dependency นี้"
                                     >
                                       {dep.title || dep.projectId} (จำเป็น)
@@ -1082,7 +1082,7 @@ export function ContentDetailDrawer({
                                     ติดตั้งอยู่แล้ว ✓
                                   </span>
                                 ) : (
-                                  <span className="text-[11px] text-sky-300 shrink-0">
+                                  <span className="text-[11px] text-blue-300 shrink-0">
                                     จะดาวน์โหลดเพิ่ม
                                   </span>
                                 )}
@@ -1095,7 +1095,7 @@ export function ContentDetailDrawer({
 
                     {/* Optional & Embedded Dependencies */}
                     {optionalDeps.length > 0 ? (
-                      <div className="space-y-2 pt-2 border-t border-slate-800">
+                      <div className="space-y-2 pt-2 border-t border-[var(--border-default)]">
                         <div className="text-xs font-medium text-slate-300">
                           Optional / Embedded Dependencies ({optionalDeps.length})
                         </div>
@@ -1112,21 +1112,21 @@ export function ContentDetailDrawer({
                             return (
                               <div
                                 key={`${dep.dependencyType}-${dep.projectId}`}
-                                className="flex items-center justify-between gap-2 rounded-lg border border-slate-800 bg-[#0d1218] px-3 py-2"
+                                className="flex items-center justify-between gap-2 rounded-lg border border-[var(--border-default)] bg-[var(--bg-input)] px-3 py-2"
                               >
                                 <div className="flex items-center gap-2 min-w-0">
                                   {safeIcon ? (
                                     <img
                                       src={safeIcon}
                                       alt={dep.title || dep.projectId}
-                                      className="w-5 h-5 rounded object-cover shrink-0 border border-slate-700"
+                                      className="w-5 h-5 rounded object-cover shrink-0 border border-[var(--border-default)]"
                                     />
                                   ) : null}
                                   {onSelectProject ? (
                                     <button
                                       type="button"
                                       onClick={() => onSelectProject(dep.projectId)}
-                                      className="text-xs font-medium text-sky-300 hover:text-sky-200 hover:underline truncate text-left bg-transparent border-0 p-0 cursor-pointer"
+                                      className="text-xs font-medium text-blue-300 hover:text-blue-200 hover:underline truncate text-left bg-transparent border-0 p-0 cursor-pointer"
                                       title="คลิกเพื่อเปิดดูโปรเจกต์นี้ใน Drawer"
                                     >
                                       {dep.title || dep.projectId}
@@ -1136,7 +1136,7 @@ export function ContentDetailDrawer({
                                       {dep.title || dep.projectId}
                                     </span>
                                   )}
-                                  <span className="text-[10px] px-1.5 py-0.5 rounded border border-slate-700 bg-[#121922] text-slate-400 shrink-0">
+                                  <span className="text-[10px] px-1.5 py-0.5 rounded border border-[var(--border-default)] bg-[var(--bg-secondary)] text-slate-400 shrink-0">
                                     {typeLabel}
                                   </span>
                                 </div>
@@ -1165,7 +1165,7 @@ export function ContentDetailDrawer({
 
                     {/* Incompatible Dependencies Warning */}
                     {incompatibleDeps.length > 0 ? (
-                      <div className="space-y-2 pt-2 border-t border-slate-800">
+                      <div className="space-y-2 pt-2 border-t border-[var(--border-default)]">
                         <div className="rounded-lg border border-red-500/40 bg-red-500/10 p-3 space-y-2">
                           <div className="flex items-center gap-1.5 text-xs font-semibold text-red-300">
                             <Icons.AlertTriangle size={14} />
@@ -1181,7 +1181,7 @@ export function ContentDetailDrawer({
                               return (
                                 <div
                                   key={dep.projectId}
-                                  className="flex items-center justify-between gap-2 rounded-md border border-red-500/30 bg-[#0d1218]/90 px-2.5 py-1.5 text-xs"
+                                  className="flex items-center justify-between gap-2 rounded-md border border-red-500/30 bg-[var(--bg-input)]/90 px-2.5 py-1.5 text-xs"
                                 >
                                   {onSelectProject ? (
                                     <button
@@ -1220,10 +1220,10 @@ export function ContentDetailDrawer({
 
           {/* Type-Specific Fixed Footer */}
           {project && !loading && !loadError ? (
-            <div className="px-4 sm:px-5 py-3.5 border-t border-slate-800 bg-[#0f141b] space-y-2.5 shrink-0">
+            <div className="px-4 sm:px-5 py-3.5 border-t border-[var(--border-default)] bg-[var(--bg-sidebar)] space-y-2.5 shrink-0">
               {project.projectType === 'resourcepack' ? (
                 <>
-                  <div className="rounded-md border border-slate-700 bg-[#070a0e] p-2.5 text-[11px] mono text-slate-300 space-y-1 overflow-x-auto">
+                  <div className="rounded-md border border-[var(--border-default)] bg-[var(--bg-terminal)] p-2.5 text-[11px] mono text-slate-300 space-y-1 overflow-x-auto">
                     <div className="truncate">
                       resource-pack = {primaryFile?.url || '-'}
                     </div>
@@ -1248,7 +1248,7 @@ export function ContentDetailDrawer({
                   ) : null}
                 </>
               ) : project.projectType === 'modpack' ? (
-                <div className="rounded-md border border-sky-500/35 bg-sky-500/10 px-3 py-2 text-xs text-sky-200">
+                <div className="rounded-md border border-blue-500/35 bg-blue-500/10 px-3 py-2 text-xs text-blue-200">
                   Modpack จะถูกสร้างเป็นเซิร์ฟเวอร์ใหม่แยกต่างหาก ไม่เขียนทับเซิร์ฟเวอร์ปัจจุบัน
                 </div>
               ) : project.serverSide === 'unsupported' ? (
@@ -1310,7 +1310,7 @@ export function ContentDetailDrawer({
                     title="หลังโหลดไฟล์ .jar แล้ว ให้นำไปอัปโหลดลงโฟลเดอร์ mods/ ในแท็บ จัดการไฟล์"
                   >
                     <Icons.ExternalLink size={15} />
-                    <span>เปิดหน้า CurseForge โหลดเอง</span>
+                    <span>โหลดเอง</span>
                   </a>
                 ) : project.projectType === 'modpack' ? (
                   !modpackFormOpen ? (
@@ -1320,7 +1320,7 @@ export function ContentDetailDrawer({
                       onClick={() => setModpackFormOpen(true)}
                     >
                       <Icons.Plus size={15} />
-                      <span>สร้างเซิร์ฟเวอร์ใหม่จาก Modpack นี้</span>
+                      <span>สร้างเซิร์ฟจาก Modpack</span>
                     </TactileButton>
                   ) : null
                 ) : project.projectType === 'resourcepack' ? (
@@ -1333,7 +1333,7 @@ export function ContentDetailDrawer({
                     onClick={handleInstallSelected}
                   >
                     <Icons.Check size={15} />
-                    <span>ใช้ Resource Pack นี้กับเซิร์ฟเวอร์</span>
+                    <span>ใช้ Resource Pack</span>
                   </TactileButton>
                 ) : (
                   <TactileButton

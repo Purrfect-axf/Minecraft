@@ -17,39 +17,15 @@ if errorlevel 1 (
     exit /b 1
 )
 
-set "HAS_ENV_PASSWORD="
 if exist ".env" (
     for /f "usebackq eol=# tokens=1,* delims==" %%A in (".env") do (
         call :PARSE_ENV_LINE "%%A" "%%B"
     )
-    findstr /r /c:"^DASHBOARD_PASSWORD=." ".env" >nul 2>&1
-    if not errorlevel 1 set "HAS_ENV_PASSWORD=1"
 )
 
 if not defined PORT set "PORT=3090"
+if not defined HOST set "HOST=0.0.0.0"
 if not defined AUTO_UPDATE_ON_START set "AUTO_UPDATE_ON_START=1"
-
-if defined DASHBOARD_PASSWORD goto :CHECK_HOST
-if defined HAS_ENV_PASSWORD goto :CHECK_HOST
-set /p "DASHBOARD_PASSWORD=Enter Dashboard Password: "
-if not defined DASHBOARD_PASSWORD (
-    echo [ERROR] DASHBOARD_PASSWORD is required.
-    pause
-    exit /b 1
-)
-
-:CHECK_HOST
-if defined HOST goto :SETUP_FILES
-echo Select network bind mode:
-echo   [1] Localhost only (127.0.0.1) - Recommended
-echo   [2] LAN / Radmin VPN (0.0.0.0)
-echo.
-set /p "BIND_CHOICE=Choose mode (1 or 2, default 1): "
-if "%BIND_CHOICE%"=="2" (
-    set "HOST=0.0.0.0"
-) else (
-    set "HOST=127.0.0.1"
-)
 
 :SETUP_FILES
 if not exist "node_modules" (

@@ -162,8 +162,8 @@ export function PlayersTab({
                 ['online', `ออนไลน์ (${counts.online})`],
                 ['op', `OP (${counts.op})`],
                 ['whitelist', `Whitelist (${counts.whitelist})`],
-                ['recent', `ผู้เล่นล่าสุด (${counts.recent})`],
-                ['stats', 'สถิติ / Leaderboard'],
+                ['recent', `ล่าสุด (${counts.recent})`],
+                ['stats', 'สถิติ'],
               ] as Array<[PlayerSubTab, string]>
             ).map(([id, label]) => (
               <TactileButton
@@ -184,7 +184,7 @@ export function PlayersTab({
             <span>
               Whitelist:{' '}
               <strong className={whitelistEnabled ? 'text-emerald-400' : 'text-slate-400'}>
-                {whitelistEnabled ? 'เปิดอยู่' : 'ปิด'}
+                {whitelistEnabled ? 'เปิด' : 'ปิด'}
               </strong>
             </span>
           </div>
@@ -259,8 +259,8 @@ export function PlayersTab({
         ) : null}
 
         {!canModeratePlayers ? (
-          <div className="rounded-lg border border-slate-700 bg-slate-900/60 px-3 py-2 text-xs text-slate-300">
-            บัญชีระดับ Viewer: ดูรายชื่อ สถิติ และคลังผู้เล่นได้อย่างเดียว (ไม่สามารถ Kick/Ban/OP/Whitelist หรือแก้ไขคลังได้)
+          <div className="rounded-lg border border-[var(--border-default)] bg-slate-900/60 px-3 py-2 text-xs text-slate-300">
+            สิทธิ์ Viewer ดูได้อย่างเดียว
           </div>
         ) : null}
       </div>
@@ -277,9 +277,9 @@ export function PlayersTab({
           </div>
           {subTab === 'online' ? (
             <>
-              <h3 className="text-base font-semibold m-0">ไม่มีผู้เล่นออนไลน์ขณะนี้</h3>
+              <h3 className="text-base font-semibold m-0">ไม่มีผู้เล่นออนไลน์</h3>
               <p className="text-xs text-slate-400 m-0">
-                แชร์ IP ให้เพื่อนเพื่อเข้าร่วมเล่น ({ipPort})
+                {ipPort}
               </p>
               <TactileButton
                 type="button"
@@ -287,23 +287,18 @@ export function PlayersTab({
                 onClick={async () => {
                   try {
                     await navigator.clipboard.writeText(ipPort);
-                    onToast('success', 'คัดลอก IP เรียบร้อยแล้ว');
+                    onToast('success', 'คัดลอก IP แล้ว');
                   } catch {
                     // Ignore
                   }
                 }}
               >
                 <Icons.Copy size={14} />
-                <span>คัดลอก IP แชร์ให้เพื่อน</span>
+                <span>คัดลอก IP</span>
               </TactileButton>
             </>
           ) : (
-            <>
-              <h3 className="text-base font-semibold m-0">ยังไม่มีรายชื่อในหมวดนี้</h3>
-              <p className="text-xs text-slate-400 m-0">
-                สามารถพิมพ์ชื่อผู้เล่นในช่องด้านบนเพื่อเพิ่มเข้า Whitelist หรือให้ OP ได้ทันที
-              </p>
-            </>
+            <h3 className="text-base font-semibold m-0">ไม่มีรายชื่อ</h3>
           )}
         </div>
       ) : (
@@ -477,7 +472,7 @@ export function PlayersTab({
 
               {/* TP Inline Popover */}
               {tpTargetFor === player.name ? (
-                <div className="rounded-lg border border-slate-700 bg-[#0d1218] p-2.5 space-y-2 text-xs">
+                <div className="rounded-lg border border-[var(--border-default)] bg-[var(--bg-input)] p-2.5 space-y-2 text-xs">
                   <div className="flex items-center gap-2">
                     <button
                       type="button"

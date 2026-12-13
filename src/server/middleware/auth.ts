@@ -8,7 +8,8 @@ import type {
 } from '../../shared/types.ts';
 import { parseCookies } from './cookies.ts';
 
-const DEFAULT_SESSION_TTL_MS = 12 * 60 * 60 * 1000;
+export const DEFAULT_SESSION_TTL_SECONDS = 30 * 24 * 60 * 60;
+const DEFAULT_SESSION_TTL_MS = DEFAULT_SESSION_TTL_SECONDS * 1000;
 const DEFAULT_MAX_ATTEMPTS = 5;
 const DEFAULT_WINDOW_MS = 5 * 60 * 1000;
 const DEFAULT_CLEANUP_INTERVAL_MS = 15 * 60 * 1000;
@@ -130,12 +131,30 @@ export interface StaffAuthLookupRecord {
   enabled: boolean;
 }
 
+export interface SessionStore {
+  save: (tokenHash: string, session: SessionInfo) => void;
+  get: (
+    tokenHash: string,
+  ) => {
+    username: string;
+    role: string;
+    createdAt: number;
+    expiresAt: number;
+  } | null;
+  delete: (tokenHash: string) => boolean;
+  deleteByUsername: (username: string) => number;
+  deleteByRole: (role: DashboardRole, exceptTokenHash?: string) => number;
+  pruneExpired: (nowMs: number) => number;
+}
+
 export interface SecurityOptions {
   sessionTtlMs?: number;
   maxAttempts?: number;
   windowMs?: number;
   cleanupIntervalMs?: number;
   nowFn?: () => number;
+  ownerUsername?: string;
+  sessionStore?: SessionStore;
   lookupUser?: (username: string) => StaffAuthLookupRecord | null;
   onStaffLogin?: (userId: number) => void;
   validateNodeToken?: (token: string) => boolean;
@@ -155,13 +174,19 @@ function sha256(value: string): Buffer {
   return crypto.createHash('sha256').update(String(value)).digest();
 }
 
+function sha256Hex(value: string): string {
+  return sha256(value).toString('hex');
+}
+
 export class SecurityManager {
   public readonly sessions = new Map<string, SessionInfo>();
   private password: string;
+  private ownerUsername: string;
   private readonly sessionTtlMs: number;
   private readonly maxAttempts: number;
   private readonly windowMs: number;
   private readonly nowFn: () => number;
+  private sessionStore?: SessionStore;
   private lookupUser?: (username: string) => StaffAuthLookupRecord | null;
   private onStaffLogin?: (userId: number) => void;
   private validateNodeToken?: (token: string) => boolean;
@@ -173,10 +198,16 @@ export class SecurityManager {
 
   constructor(password: string, options: SecurityOptions = {}) {
     this.password = String(password || '');
+    const cleanOwner =
+      typeof options.ownerUsername === 'string'
+        ? options.ownerUsername.replace(/[\r\n\0\x00-\x1f\x7f]/g, '').trim()
+        : '';
+    this.ownerUsername = cleanOwner || 'owner';
     this.sessionTtlMs = options.sessionTtlMs ?? DEFAULT_SESSION_TTL_MS;
     this.maxAttempts = options.maxAttempts ?? DEFAULT_MAX_ATTEMPTS;
     this.windowMs = options.windowMs ?? DEFAULT_WINDOW_MS;
     this.nowFn = options.nowFn ?? (() => Date.now());
+    this.sessionStore = options.sessionStore;
     this.lookupUser = options.lookupUser;
     this.onStaffLogin = options.onStaffLogin;
     this.validateNodeToken = options.validateNodeToken;
@@ -210,12 +241,23 @@ export class SecurityManager {
     this.password = String(newPassword || '');
   }
 
+  setOwnerUsername(name: string): void {
+    const clean = String(name || '')
+      .replace(/[\r\n\0\x00-\x1f\x7f]/g, '')
+      .trim();
+    this.ownerUsername = clean || 'owner';
+  }
+
+  getOwnerUsername(): string {
+    return this.ownerUsername;
+  }
+
   createOwnerSession(): {
     token: string;
     user: AuthUser;
     permissions: DashboardPermissions;
   } {
-    const user: AuthUser = { username: 'owner', role: 'owner' };
+    const user: AuthUser = { username: this.ownerUsername, role: 'owner' };
     const token = this.createSession(user.username, user.role);
     return {
       token,
@@ -238,6 +280,7 @@ export class SecurityManager {
         this.sessions.delete(token);
       }
     }
+    this.sessionStore?.pruneExpired(now);
     for (const [ip, record] of this.loginFailures.entries()) {
       const recent = record.failures.filter((ts) => now - ts < this.windowMs);
       if (recent.length === 0 && record.blockedUntil <= now) {
@@ -249,17 +292,19 @@ export class SecurityManager {
   }
 
   createSession(
-    username = 'owner',
+    username = this.ownerUsername,
     role: DashboardRole = 'owner',
   ): string {
     const token = crypto.randomBytes(32).toString('base64url');
     const now = this.nowFn();
-    this.sessions.set(token, {
+    const session: SessionInfo = {
       username,
       role,
       createdAt: now,
       expiresAt: now + this.sessionTtlMs,
-    });
+    };
+    this.sessions.set(token, session);
+    this.sessionStore?.save(sha256Hex(token), session);
     return token;
   }
 
@@ -273,7 +318,21 @@ export class SecurityManager {
         revoked += 1;
       }
     }
-    return revoked;
+    const storeRevoked = this.sessionStore?.deleteByUsername(username) ?? 0;
+    return Math.max(revoked, storeRevoked);
+  }
+
+  revokeSessionsByRole(role: DashboardRole, exceptToken?: string): number {
+    let revoked = 0;
+    for (const [token, session] of this.sessions.entries()) {
+      if (session.role === role && (!exceptToken || token !== exceptToken)) {
+        this.sessions.delete(token);
+        revoked += 1;
+      }
+    }
+    const exceptHash = exceptToken ? sha256Hex(exceptToken) : undefined;
+    const storeRevoked = this.sessionStore?.deleteByRole(role, exceptHash) ?? 0;
+    return Math.max(revoked, storeRevoked);
   }
 
   verifyPassword(candidate: unknown): boolean {
@@ -322,8 +381,11 @@ export class SecurityManager {
     }
 
     const rawUsername = typeof username === 'string' ? username.trim() : '';
+    const lowerUsername = rawUsername.toLowerCase();
     const isOwnerAttempt =
-      !rawUsername || rawUsername.toLowerCase() === 'owner';
+      !rawUsername ||
+      lowerUsername === 'owner' ||
+      lowerUsername === this.ownerUsername.toLowerCase();
 
     if (isOwnerAttempt) {
       if (!this.verifyPassword(password)) {
@@ -342,7 +404,7 @@ export class SecurityManager {
       }
 
       this.loginFailures.delete(key);
-      const user: AuthUser = { username: 'owner', role: 'owner' };
+      const user: AuthUser = { username: this.ownerUsername, role: 'owner' };
       const token = this.createSession(user.username, user.role);
       return {
         ok: true,
@@ -398,7 +460,9 @@ export class SecurityManager {
 
   logout(token?: string | null): boolean {
     if (!token) return false;
-    return this.sessions.delete(token);
+    const deletedMem = this.sessions.delete(token);
+    const deletedStore = this.sessionStore?.delete(sha256Hex(token)) ?? false;
+    return deletedMem || deletedStore;
   }
 
   extractTokenFromRequest(req: Request): string | null {
@@ -430,9 +494,44 @@ export class SecurityManager {
 
     const token = this.extractTokenFromRequest(req);
     if (!token) return null;
-    const session = this.sessions.get(token);
-    if (!session || session.expiresAt <= this.nowFn()) {
-      if (session) this.sessions.delete(token);
+    const now = this.nowFn();
+    let session = this.sessions.get(token);
+
+    if (!session && this.sessionStore) {
+      const tokenHash = sha256Hex(token);
+      const stored = this.sessionStore.get(tokenHash);
+      if (stored) {
+        if (stored.expiresAt <= now) {
+          this.sessionStore.delete(tokenHash);
+          return null;
+        }
+        if (!VALID_ROLES.includes(stored.role as DashboardRole)) {
+          this.sessionStore.delete(tokenHash);
+          return null;
+        }
+        const role = stored.role as DashboardRole;
+        if (role !== 'owner') {
+          const staff = this.lookupUser?.(stored.username) ?? null;
+          if (!staff || !staff.enabled || staff.role !== role) {
+            this.sessionStore.delete(tokenHash);
+            return null;
+          }
+        }
+        session = {
+          username: stored.username,
+          role,
+          createdAt: stored.createdAt,
+          expiresAt: stored.expiresAt,
+        };
+        this.sessions.set(token, session);
+      }
+    }
+
+    if (!session || session.expiresAt <= now) {
+      if (session) {
+        this.sessions.delete(token);
+        this.sessionStore?.delete(sha256Hex(token));
+      }
       return null;
     }
     return { token, session };
@@ -466,7 +565,9 @@ function isPublicApiPath(pathname: string): boolean {
     pathname === '/api/health' ||
     pathname === '/api/setup/status' ||
     pathname === '/api/setup/complete' ||
-    pathname === '/api/nodes/auto-register'
+    pathname === '/api/nodes/auto-register' ||
+    pathname === '/api/pair/request' ||
+    pathname.startsWith('/api/pair/status/')
   );
 }
 
@@ -534,6 +635,13 @@ export function isRouteAllowedForRole(
   pathname: string,
 ): boolean {
   if (pathname === '/api/nodes' || pathname.startsWith('/api/nodes/')) {
+    return role === 'owner';
+  }
+
+  if (
+    pathname === '/api/system/settings' ||
+    pathname === '/api/system/password'
+  ) {
     return role === 'owner';
   }
 

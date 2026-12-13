@@ -63,7 +63,7 @@ function CategoryFallbackSvg({
   switch (category) {
     case 'weapon_tool':
       return (
-        <svg {...common} className="text-sky-300">
+        <svg {...common} className="text-blue-300">
           <path d="M14.5 17.5 3 6V3h3l11.5 11.5" />
           <path d="M13 19l6-6" />
           <path d="M16 16l4 4" />

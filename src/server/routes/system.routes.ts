@@ -1,24 +1,140 @@
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import type { Context } from 'hono';
 import { Hono } from 'hono';
+import type { SystemSettingsInfo } from '../../shared/types.ts';
+import { type DashboardConfig, saveEnvValues } from '../config.ts';
 import type { DashboardDatabase } from '../db/sqlite.ts';
+import { getPreferredLanIp, getRadminIp } from '../lib/fs-utils.ts';
+import type { ServerPaths } from '../lib/server-paths.ts';
+import { requireRole, type SecurityManager } from '../middleware/auth.ts';
+import type { CurseForgeProvider } from '../services/content-providers/curseforge-provider.ts';
+import type { DiscoveryService } from '../services/discovery-service.ts';
+import type { DiscordService } from '../services/discord-service.ts';
+import type { FileService } from '../services/file-service.ts';
+import type { NodeProxyService } from '../services/node-proxy-service.ts';
 import type { NotificationBus } from '../services/notification-bus.ts';
+import type { ProcessManager } from '../services/process-manager.ts';
 import type { TelemetryService } from '../services/telemetry-service.ts';
-import type { AppEnv } from './helpers.ts';
+import type { WorldService } from '../services/world-service.ts';
+import {
+  type AppEnv,
+  readJsonBody,
+  recordAudit,
+} from './helpers.ts';
+import { resolveEffectivePort } from './setup.routes.ts';
+
+function maskDiscordWebhook(rawUrl: string): string | null {
+  const clean = String(rawUrl || '').trim();
+  if (!clean) return null;
+  try {
+    const parsed = new URL(clean);
+    const match = /^\/api\/webhooks\/([^/]+)/.exec(parsed.pathname);
+    if (match && match[1]) {
+      return `${parsed.origin}/api/webhooks/${match[1].slice(0, 6)}...`;
+    }
+    return `${parsed.origin}/api/webhooks/...`;
+  } catch {
+    return 'https://discord.com/api/webhooks/...';
+  }
+}
+
+function validateDiscordWebhookUrl(raw: string): string {
+  const clean = raw.trim();
+  if (!clean) return '';
+  if (/[\r\n\0\x00-\x1f\x7f]/.test(clean)) {
+    throw new Error('Discord Webhook URL มีอักขระที่ไม่อนุญาต');
+  }
+  let parsed: URL;
+  try {
+    parsed = new URL(clean);
+  } catch {
+    throw new Error('รูปแบบ Discord Webhook URL ไม่ถูกต้อง');
+  }
+  if (parsed.protocol !== 'https:') {
+    throw new Error('Discord Webhook URL ต้องขึ้นต้นด้วย https:// เท่านั้น');
+  }
+  const host = parsed.hostname.toLowerCase();
+  if (host !== 'discord.com' && host !== 'discordapp.com') {
+    throw new Error(
+      'Discord Webhook URL ต้องเป็นโดเมน discord.com หรือ discordapp.com เท่านั้น',
+    );
+  }
+  if (!/^\/api\/webhooks\/[^/]+\/[^/]+/.test(parsed.pathname)) {
+    throw new Error(
+      'Discord Webhook URL ต้องมีรูปแบบ https://discord.com/api/webhooks/...',
+    );
+  }
+  return clean;
+}
 
 export function createSystemRoutes({
   telemetryService,
   notificationBus,
   db,
+  config,
+  envPath,
+  security,
+  serverPaths,
+  processManager,
+  discordService,
+  curseforgeProvider,
+  nodeProxyService,
+  discoveryService,
+  fileService,
+  worldService,
+  getListeningPort,
+  discoveryEnabled = false,
+  discoveryPort = 3091,
 }: {
   telemetryService: TelemetryService;
   notificationBus: NotificationBus;
   db: DashboardDatabase;
+  config: DashboardConfig;
+  envPath: string;
+  security: SecurityManager;
+  serverPaths: ServerPaths;
+  processManager: ProcessManager;
+  discordService: DiscordService;
+  curseforgeProvider: CurseForgeProvider;
+  nodeProxyService: NodeProxyService;
+  discoveryService?: DiscoveryService;
+  fileService?: FileService;
+  worldService?: WorldService;
+  getListeningPort?: () => number;
+  discoveryEnabled?: boolean;
+  discoveryPort?: number;
 }) {
   const router = new Hono<AppEnv>();
 
+  const buildSettingsInfo = (c: Context<AppEnv>): SystemSettingsInfo => ({
+    nodeName: config.nodeName || os.hostname(),
+    serversPath: serverPaths.root,
+    port: resolveEffectivePort(c, config, getListeningPort),
+    host: config.host,
+    maxUploadMb: config.maxUploadMb,
+    discordWebhookConfigured: Boolean(config.discordWebhookUrl),
+    discordWebhookPreview: maskDiscordWebhook(config.discordWebhookUrl),
+    curseforgeApiKeyConfigured: Boolean(config.curseforgeApiKey),
+    compiledBinary: Boolean(config.compiledBinary),
+    machineId: nodeProxyService.getOrCreateMachineId(),
+    radminIp: getRadminIp(),
+    lanIp: getPreferredLanIp(),
+    discoveryEnabled: Boolean(discoveryEnabled),
+    discoveryPort,
+  });
+
   router.get('/system', async (c) => {
     const snapshot = await telemetryService.getCurrentSnapshot();
-    const { sample, servers, lanIps, primaryLanIp, maxUploadMb, discordWebhookConfigured } =
-      snapshot;
+    const {
+      sample,
+      servers,
+      lanIps,
+      primaryLanIp,
+      maxUploadMb,
+      discordWebhookConfigured,
+    } = snapshot;
 
     return c.json({
       success: true,
@@ -36,6 +152,250 @@ export function createSystemRoutes({
       maxUploadMb,
       discordWebhookConfigured,
     });
+  });
+
+  router.get('/system/settings', requireRole('owner'), (c) => {
+    return c.json({
+      success: true,
+      settings: buildSettingsInfo(c),
+    });
+  });
+
+  router.put('/system/settings', requireRole('owner'), async (c) => {
+    const body = await readJsonBody<{
+      nodeName?: unknown;
+      serversPath?: unknown;
+      discordWebhookUrl?: unknown;
+      curseforgeApiKey?: unknown;
+      maxUploadMb?: unknown;
+    }>(c);
+
+    const envUpdates: Record<string, string> = {};
+    const changedFields: string[] = [];
+
+    let nextNodeName: string | undefined;
+    if (body.nodeName !== undefined) {
+      const clean = String(body.nodeName ?? '')
+        .replace(/[\r\n\0\x00-\x1f\x7f]/g, ' ')
+        .trim();
+      if (clean.length < 1 || clean.length > 60) {
+        return c.json(
+          {
+            success: false,
+            error: 'ชื่อเครื่องต้องมีความยาว 1–60 ตัวอักษร',
+          },
+          400,
+        );
+      }
+      nextNodeName = clean;
+      envUpdates.NODE_NAME = clean;
+      changedFields.push('nodeName');
+    }
+
+    let nextServersPath: string | undefined;
+    if (body.serversPath !== undefined) {
+      const raw = String(body.serversPath ?? '').trim();
+      if (!raw || /[\r\n\0]/.test(raw)) {
+        return c.json(
+          {
+            success: false,
+            error: 'เส้นทางโฟลเดอร์เก็บเซิร์ฟเวอร์ไม่ถูกต้อง',
+          },
+          400,
+        );
+      }
+      const resolved = path.resolve(raw);
+      if (resolved !== path.resolve(serverPaths.root)) {
+        if (processManager.hasAnyActiveServer()) {
+          return c.json(
+            {
+              success: false,
+              error:
+                'กรุณาปิดเซิร์ฟเวอร์ Minecraft ที่กำลังทำงานอยู่ก่อนเปลี่ยนโฟลเดอร์เก็บเซิร์ฟเวอร์',
+            },
+            409,
+          );
+        }
+        try {
+          fs.mkdirSync(resolved, { recursive: true });
+        } catch (err) {
+          return c.json(
+            {
+              success: false,
+              error: `ไม่สามารถสร้างโฟลเดอร์เก็บเซิร์ฟเวอร์ได้: ${(err as Error).message}`,
+            },
+            400,
+          );
+        }
+        nextServersPath = resolved;
+        envUpdates.MC_SERVERS_PATH = resolved;
+        changedFields.push('serversPath');
+      }
+    }
+
+    let nextWebhookUrl: string | undefined;
+    if (body.discordWebhookUrl !== undefined) {
+      if (typeof body.discordWebhookUrl !== 'string') {
+        return c.json(
+          { success: false, error: 'รูปแบบ Discord Webhook URL ไม่ถูกต้อง' },
+          400,
+        );
+      }
+      try {
+        nextWebhookUrl = validateDiscordWebhookUrl(body.discordWebhookUrl);
+      } catch (err) {
+        return c.json(
+          { success: false, error: (err as Error).message },
+          400,
+        );
+      }
+      envUpdates.DISCORD_WEBHOOK_URL = nextWebhookUrl;
+      changedFields.push('discordWebhookUrl');
+    }
+
+    let nextCurseForgeKey: string | undefined;
+    if (body.curseforgeApiKey !== undefined) {
+      if (typeof body.curseforgeApiKey !== 'string') {
+        return c.json(
+          { success: false, error: 'รูปแบบ CurseForge API Key ไม่ถูกต้อง' },
+          400,
+        );
+      }
+      const cleanKey = body.curseforgeApiKey.trim();
+      if (/[\r\n\0\x00-\x1f\x7f]/.test(cleanKey) || cleanKey.length > 512) {
+        return c.json(
+          { success: false, error: 'CurseForge API Key ไม่ถูกต้อง' },
+          400,
+        );
+      }
+      nextCurseForgeKey = cleanKey;
+      envUpdates.CURSEFORGE_API_KEY = cleanKey;
+      changedFields.push('curseforgeApiKey');
+    }
+
+    let nextMaxUploadMb: number | undefined;
+    if (body.maxUploadMb !== undefined) {
+      const num = Number(body.maxUploadMb);
+      if (!Number.isFinite(num) || num < 10 || num > 4096) {
+        return c.json(
+          {
+            success: false,
+            error: 'ขนาดไฟล์อัปโหลดสูงสุดต้องอยู่ระหว่าง 10 ถึง 4096 MB',
+          },
+          400,
+        );
+      }
+      nextMaxUploadMb = Math.round(num);
+      envUpdates.MAX_UPLOAD_MB = String(nextMaxUploadMb);
+      changedFields.push('maxUploadMb');
+    }
+
+    if (Object.keys(envUpdates).length > 0) {
+      try {
+        saveEnvValues(envPath, envUpdates);
+      } catch (err) {
+        return c.json(
+          {
+            success: false,
+            error: `ไม่สามารถบันทึกไฟล์ .env ได้: ${(err as Error).message}`,
+          },
+          500,
+        );
+      }
+    }
+
+    if (nextNodeName !== undefined) {
+      config.nodeName = nextNodeName;
+      discoveryService?.sendBeaconNow();
+    }
+    if (nextServersPath !== undefined) {
+      serverPaths.setRootPath(nextServersPath);
+      config.serversPath = nextServersPath;
+      void telemetryService.collectSample().catch(() => {});
+    }
+    if (nextWebhookUrl !== undefined) {
+      config.discordWebhookUrl = nextWebhookUrl;
+      discordService.setWebhookUrl(nextWebhookUrl);
+      telemetryService.setDiscordWebhookConfigured(Boolean(nextWebhookUrl));
+    }
+    if (nextCurseForgeKey !== undefined) {
+      config.curseforgeApiKey = nextCurseForgeKey;
+      curseforgeProvider.setApiKey(nextCurseForgeKey);
+    }
+    if (nextMaxUploadMb !== undefined) {
+      const nextBytes = Math.floor(nextMaxUploadMb * 1024 * 1024);
+      config.maxUploadMb = nextMaxUploadMb;
+      config.maxUploadBytes = nextBytes;
+      telemetryService.setMaxUploadMb(nextMaxUploadMb);
+      fileService?.setMaxUploadBytes(nextBytes);
+      worldService?.setMaxUploadBytes(nextBytes);
+    }
+
+    recordAudit(db, c, 'system.settings_update', null, {
+      changedFields,
+      nodeName: config.nodeName,
+      serversPath: serverPaths.root,
+      maxUploadMb: config.maxUploadMb,
+      discordWebhookConfigured: Boolean(config.discordWebhookUrl),
+      curseforgeApiKeyConfigured: Boolean(config.curseforgeApiKey),
+    });
+
+    return c.json({
+      success: true,
+      settings: buildSettingsInfo(c),
+    });
+  });
+
+  router.post('/system/password', requireRole('owner'), async (c) => {
+    const body = await readJsonBody<{
+      currentPassword?: unknown;
+      newPassword?: unknown;
+    }>(c);
+
+    const currentPassword =
+      typeof body.currentPassword === 'string' ? body.currentPassword : '';
+    if (!currentPassword || !security.verifyPassword(currentPassword)) {
+      return c.json(
+        { success: false, error: 'รหัสผ่านปัจจุบันไม่ถูกต้อง' },
+        401,
+      );
+    }
+
+    const newPassword =
+      typeof body.newPassword === 'string' ? body.newPassword : '';
+    if (
+      /[\r\n\0]/.test(newPassword) ||
+      newPassword.length < 6 ||
+      newPassword.length > 256
+    ) {
+      return c.json(
+        {
+          success: false,
+          error: 'รหัสผ่านใหม่ต้องมีความยาว 6–256 ตัวอักษร',
+        },
+        400,
+      );
+    }
+
+    try {
+      saveEnvValues(envPath, { DASHBOARD_PASSWORD: newPassword });
+    } catch (err) {
+      return c.json(
+        {
+          success: false,
+          error: `ไม่สามารถบันทึกรหัสผ่านลง .env ได้: ${(err as Error).message}`,
+        },
+        500,
+      );
+    }
+
+    security.setPassword(newPassword);
+    config.password = newPassword;
+    security.revokeSessionsByRole('owner', c.get('sessionToken'));
+
+    recordAudit(db, c, 'system.password_change', null, {});
+
+    return c.json({ success: true });
   });
 
   router.get('/telemetry/history', (c) => {

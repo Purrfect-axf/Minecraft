@@ -136,14 +136,11 @@ export function JvmFlagsCard({
 
   return (
     <section id="section-jvm" className="panel space-y-4">
-      <div>
+      <div className="flex flex-wrap items-center justify-between gap-2">
         <h2 className="text-base font-semibold m-0">
-          2. ปรับแต่ง RAM และ JVM Flags (Aikar&apos;s Flags)
+          RAM &amp; JVM Flags
         </h2>
-        <p className="text-xs text-slate-400 m-0 mt-0.5">
-          ไฟล์เป้าหมายที่จะแก้ไข:{' '}
-          <strong className="mono text-slate-200">{targetFile}</strong>
-        </p>
+        <span className="text-xs mono text-slate-400">{targetFile}</span>
       </div>
 
       {summary && summary.state !== 'offline' ? (
@@ -154,18 +151,18 @@ export function JvmFlagsCard({
       ) : null}
 
       {/* RAM Slider + Meter */}
-      <div className="space-y-2 rounded-lg border border-slate-800 bg-[#0d1218] p-3.5">
+      <div className="space-y-2 rounded-lg border border-[var(--border-default)] bg-[var(--bg-input)] p-3.5">
         <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
           <span>
-            หน่วยความจำ (-Xms / -Xmx):{' '}
+            RAM:{' '}
             <strong className="text-sm text-slate-100 tabular-nums">{ramGb} GB</strong>
           </span>
           <span
             className="tabular-nums font-medium"
             style={{ color: exceedsSafe ? 'var(--status-crashed)' : 'var(--chart-ram)' }}
           >
-            {ramPercent}% ของ RAM เครื่อง {hostTotalRamGb} GB —{' '}
-            {exceedsSafe ? 'เกิน 80% อาจทำให้เครื่องค้าง' : 'ปลอดภัย'}
+            {ramPercent}% / {hostTotalRamGb} GB —{' '}
+            {exceedsSafe ? 'เกิน 80% อาจหน่วง' : 'ปกติ'}
           </span>
         </div>
 
@@ -190,7 +187,7 @@ export function JvmFlagsCard({
       {/* 3 Preset Cards */}
       <div className="space-y-2">
         <div className="text-xs font-medium text-slate-300">
-          เลือก Preset การจูน JVM
+          JVM Preset
         </div>
         <div className="grid grid-cols-1 md:grid-cols-3 gap-2.5">
           {(
@@ -224,7 +221,7 @@ export function JvmFlagsCard({
                 className={`interactive-row text-left rounded-lg border p-3 cursor-pointer ${
                   active
                     ? 'border-blue-500 bg-blue-500/15'
-                    : 'border-slate-800 bg-[#0d1218]'
+                    : 'border-[var(--border-default)] bg-[var(--bg-input)]'
                 }`}
               >
                 <div className="flex items-center justify-between gap-2">
@@ -253,13 +250,13 @@ export function JvmFlagsCard({
         >
           {showFlags ? <Icons.ChevronUp size={14} /> : <Icons.ChevronDown size={14} />}
           <span>
-            {showFlags ? 'ซ่อน' : 'ดู'} JVM Flags ที่จะเขียนจริง ({generatedFlags.length} flags)
+            {showFlags ? 'ซ่อน' : 'ดู'} Flags ({generatedFlags.length})
           </span>
         </button>
 
         {showFlags ? (
           <pre
-            className="mono text-xs mt-2 p-3 rounded-lg border border-slate-800 overflow-x-auto text-slate-300 m-0"
+            className="mono text-xs mt-2 p-3 rounded-lg border border-[var(--border-default)] overflow-x-auto text-slate-300 m-0"
             style={{ backgroundColor: 'var(--bg-terminal)' }}
           >
             {generatedFlags.join('\n')}
@@ -269,17 +266,17 @@ export function JvmFlagsCard({
 
       <div className="flex flex-wrap items-center justify-between gap-2 pt-2 border-t border-slate-800/80">
         <span className="text-xs text-slate-400">
-          ระบบจะสำรองไฟล์เดิมเป็น <span className="mono">{targetFile}.bak</span> อัตโนมัติก่อนบันทึกทุกครั้ง
+          สำรองเป็น <span className="mono">{targetFile}.bak</span> อัตโนมัติ
         </span>
         <TactileButton
           type="button"
           className="btn btn-primary"
           pending={saving}
-          pendingText="กำลังสร้าง .bak และอัปเดต JVM..."
+          pendingText="กำลังบันทึก..."
           onClick={handleSave}
         >
           <Icons.Check size={16} />
-          <span>บันทึก RAM &amp; JVM Flags</span>
+          <span>บันทึก RAM &amp; JVM</span>
         </TactileButton>
       </div>
     </section>

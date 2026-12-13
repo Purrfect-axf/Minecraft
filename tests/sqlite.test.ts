@@ -115,4 +115,54 @@ describe('DashboardDatabase (bun:sqlite WAL)', () => {
     expect(filteredSearch).toHaveLength(1);
     expect(filteredSearch[0].details).toEqual({ playerName: 'Steve', reason: 'AFK' });
   });
+
+  test('saves, queries, revokes, and prunes dashboard_sessions by hash, username, role, and expiry', async () => {
+    const db = await createDb();
+    const now = 5_000_000;
+
+    db.saveSession('hash-owner-1', {
+      username: 'earth',
+      role: 'owner',
+      createdAt: now,
+      expiresAt: now + 30 * 24 * 60 * 60 * 1000,
+    });
+    db.saveSession('hash-owner-2', {
+      username: 'earth',
+      role: 'owner',
+      createdAt: now,
+      expiresAt: now + 30 * 24 * 60 * 60 * 1000,
+    });
+    db.saveSession('hash-staff-1', {
+      username: 'Alice',
+      role: 'moderator',
+      createdAt: now,
+      expiresAt: now + 60_000,
+    });
+    db.saveSession('hash-expired-1', {
+      username: 'Bob',
+      role: 'viewer',
+      createdAt: now - 10_000,
+      expiresAt: now - 1,
+    });
+
+    expect(db.getSessionByHash('hash-owner-1')?.username).toBe('earth');
+    expect(db.getSessionByHash('missing-hash')).toBeNull();
+
+    // Prune expired
+    expect(db.pruneExpiredSessions(now)).toBe(1);
+    expect(db.getSessionByHash('hash-expired-1')).toBeNull();
+
+    // Case-insensitive delete by username
+    expect(db.deleteSessionsByUsername('ALICE')).toBe(1);
+    expect(db.getSessionByHash('hash-staff-1')).toBeNull();
+
+    // Delete by role keeping exceptTokenHash
+    expect(db.deleteSessionsByRole('owner', 'hash-owner-1')).toBe(1);
+    expect(db.getSessionByHash('hash-owner-1')).not.toBeNull();
+    expect(db.getSessionByHash('hash-owner-2')).toBeNull();
+
+    // Delete by hash
+    expect(db.deleteSessionByHash('hash-owner-1')).toBe(true);
+    expect(db.deleteSessionByHash('hash-owner-1')).toBe(false);
+  });
 });

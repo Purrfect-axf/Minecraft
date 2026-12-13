@@ -302,10 +302,10 @@ export function WorldControlView({
     <div className="space-y-4">
       {/* Status Header + Offline Guard Banner */}
       {!controlsEnabled ? (
-        <div className="rounded-lg border border-amber-500/40 bg-amber-500/10 px-3.5 py-2.5 text-xs text-amber-200 flex items-start gap-2">
-          <Icons.AlertTriangle size={16} className="shrink-0 text-amber-400 mt-0.5" />
+        <div className="rounded-lg border border-amber-500/40 bg-amber-500/10 px-3.5 py-2.5 text-xs text-amber-200 flex items-center gap-2">
+          <Icons.AlertTriangle size={16} className="shrink-0 text-amber-400" />
           <span>
-            เซิร์ฟเวอร์ปิดอยู่ — ปุ่มควบคุมโลก ประกาศ และ Gamerules จะเปิดใช้งานเมื่อเซิร์ฟเวอร์ออนไลน์
+            เปิดเซิร์ฟเวอร์เพื่อใช้งานควบคุมโลกและ Gamerules
           </span>
         </div>
       ) : null}
@@ -346,7 +346,7 @@ export function WorldControlView({
         >
           <div className="flex items-center gap-2">
             <Icons.Clock size={16} className="text-amber-300" />
-            <h3 className="text-sm font-semibold m-0">เวลาในเกม (Time Presets)</h3>
+            <h3 className="text-sm font-semibold m-0">เวลาในเกม</h3>
           </div>
           <div className="grid grid-cols-2 sm:grid-cols-3 gap-2">
             {TIME_PRESETS.map((preset, idx) => {
@@ -376,8 +376,8 @@ export function WorldControlView({
         >
           <div className="flex items-center justify-between gap-2">
             <div className="flex items-center gap-2">
-              <Icons.CloudRain size={16} className="text-sky-300" />
-              <h3 className="text-sm font-semibold m-0">สภาพอากาศ (Weather)</h3>
+              <Icons.CloudRain size={16} className="text-blue-300" />
+              <h3 className="text-sm font-semibold m-0">สภาพอากาศ</h3>
             </div>
             <select
               aria-label="ระยะเวลาสภาพอากาศ"
@@ -418,7 +418,7 @@ export function WorldControlView({
           className={`panel space-y-3 ${!controlsEnabled ? 'opacity-60' : ''}`}
         >
           <div className="flex flex-wrap items-center justify-between gap-2">
-            <h3 className="text-sm font-semibold m-0">ขอบเขตโลก (World Border)</h3>
+            <h3 className="text-sm font-semibold m-0">World Border</h3>
             <span className="text-xs text-slate-400 tabular-nums">
               ขนาดปัจจุบัน:{' '}
               <strong className="text-slate-100">
@@ -440,7 +440,7 @@ export function WorldControlView({
                     setBorderDirty(true);
                     setBorderInput(String(p.value));
                   }}
-                  className="px-2 py-1 rounded text-xs border border-slate-700 bg-[#0d1218] text-slate-300 hover:border-slate-500 disabled:opacity-50"
+                  className="px-2 py-1 rounded text-xs border border-[var(--border-default)] bg-[var(--bg-input)] text-slate-300 hover:border-slate-500 disabled:opacity-50"
                 >
                   {p.label}
                 </button>
@@ -495,7 +495,7 @@ export function WorldControlView({
         >
           <div className="flex items-center gap-2">
             <Icons.Megaphone size={16} className="text-emerald-300" />
-            <h3 className="text-sm font-semibold m-0">ประกาศในเกม (Broadcast)</h3>
+            <h3 className="text-sm font-semibold m-0">ประกาศ (Broadcast)</h3>
           </div>
 
           <form onSubmit={handleSendBroadcast} className="space-y-2.5">
@@ -515,7 +515,7 @@ export function WorldControlView({
                   className={`px-2.5 py-1.5 rounded-md text-xs font-medium border transition-colors ${
                     broadcastMode === m.id
                       ? 'border-emerald-400 bg-emerald-500/20 text-emerald-200'
-                      : 'border-slate-700 bg-[#0d1218] text-slate-300 hover:border-slate-500'
+                      : 'border-[var(--border-default)] bg-[var(--bg-input)] text-slate-300 hover:border-slate-500'
                   }`}
                 >
                   {m.label}
@@ -572,7 +572,7 @@ export function WorldControlView({
             ) : null}
 
             {/* Safe JSX Live Preview (no raw HTML injection) */}
-            <div className="rounded-md border border-slate-800 bg-[#070a0e] px-3 py-2 text-center space-y-0.5">
+            <div className="rounded-md border border-[var(--border-default)] bg-[#070a0e] px-3 py-2 text-center space-y-0.5">
               <div className="text-[10px] text-slate-500 uppercase tracking-wide">
                 พรีวิว ({broadcastMode})
               </div>
@@ -613,11 +613,8 @@ export function WorldControlView({
         <div className="flex flex-wrap items-center justify-between gap-2">
           <div>
             <h3 className="text-sm font-semibold m-0">
-              Gamerules ยอดนิยม ({state?.gamerules.length ?? 0} รายการ)
+              Gamerules ({state?.gamerules.length ?? 0})
             </h3>
-            <p className="text-xs text-slate-400 m-0">
-              รองรับทั้งชื่อมาตรฐานและ fallback แบบ snake_case สำหรับ Minecraft เวอร์ชันใหม่
-            </p>
           </div>
 
           <div className="flex flex-wrap items-center gap-2">
@@ -649,7 +646,7 @@ export function WorldControlView({
                   className={`px-2.5 py-1.5 rounded-md text-xs border transition-colors ${
                     ruleFilter === f.id
                       ? 'border-emerald-400 bg-emerald-500/20 text-emerald-200'
-                      : 'border-slate-700 bg-[#0d1218] text-slate-300 hover:border-slate-500'
+                      : 'border-[var(--border-default)] bg-[var(--bg-input)] text-slate-300 hover:border-slate-500'
                   }`}
                 >
                   {f.label}
@@ -660,7 +657,7 @@ export function WorldControlView({
         </div>
 
         {filteredRules.length === 0 ? (
-          <div className="rounded-lg border border-slate-800 bg-[#0d1218] p-6 text-center space-y-2">
+          <div className="rounded-lg border border-[var(--border-default)] bg-[var(--bg-input)] p-6 text-center space-y-2">
             <div className="text-xs text-slate-400">
               ไม่พบ Gamerule ที่ตรงกับ &quot;{ruleSearch.trim()}&quot;
             </div>
@@ -684,7 +681,7 @@ export function WorldControlView({
               return (
                 <div
                   key={rule.name}
-                  className={`rounded-lg border border-slate-800 bg-[#0d1218] p-3 flex items-center justify-between gap-3 ${
+                  className={`rounded-lg border border-[var(--border-default)] bg-[var(--bg-input)] p-3 flex items-center justify-between gap-3 ${
                     !rule.supported ? 'opacity-65' : ''
                   }`}
                 >
@@ -693,11 +690,11 @@ export function WorldControlView({
                       <span className="text-xs font-semibold text-slate-100">
                         {rule.labelTh}
                       </span>
-                      <code className="text-[11px] text-sky-300 bg-slate-900 px-1.5 py-0.5 rounded">
+                      <code className="text-[11px] text-blue-300 bg-slate-900 px-1.5 py-0.5 rounded">
                         {rule.resolvedName || rule.name}
                       </code>
                       {!rule.supported ? (
-                        <span className="text-[10px] px-1.5 py-0.5 rounded bg-slate-800 border border-slate-700 text-slate-400">
+                        <span className="text-[10px] px-1.5 py-0.5 rounded bg-slate-800 border border-[var(--border-default)] text-slate-400">
                           ไม่รองรับในเวอร์ชันนี้
                         </span>
                       ) : null}

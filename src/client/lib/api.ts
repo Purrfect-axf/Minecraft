@@ -45,6 +45,13 @@ export function shouldProxyApiPath(url: string): boolean {
     if (pathname === '/api/setup' || pathname.startsWith('/api/setup/')) return false;
     if (pathname === '/api/auth' || pathname.startsWith('/api/auth/')) return false;
     if (pathname === '/api/nodes' || pathname.startsWith('/api/nodes/')) return false;
+    if (pathname === '/api/pair' || pathname.startsWith('/api/pair/')) return false;
+    if (
+      pathname === '/api/system/settings' ||
+      pathname === '/api/system/password'
+    ) {
+      return false;
+    }
     return true;
   } catch {
     return (
@@ -52,7 +59,10 @@ export function shouldProxyApiPath(url: string): boolean {
       url !== '/api/health' &&
       !url.startsWith('/api/setup') &&
       !url.startsWith('/api/auth/') &&
-      !url.startsWith('/api/nodes')
+      !url.startsWith('/api/nodes') &&
+      !url.startsWith('/api/pair') &&
+      !url.startsWith('/api/system/settings') &&
+      !url.startsWith('/api/system/password')
     );
   }
 }

@@ -27,7 +27,7 @@ function GroupList({
   const [expanded, setExpanded] = useState(false);
 
   return (
-    <div className="rounded-lg border border-slate-800 bg-[#0d1218] p-3 space-y-2">
+    <div className="rounded-lg border border-[var(--border-default)] bg-[var(--bg-input)] p-3 space-y-2">
       <div className="flex items-center justify-between gap-2">
         <div className="flex items-center gap-2">
           <span className={`text-xs font-semibold px-2 py-0.5 rounded-full border ${badgeClass}`}>
@@ -253,12 +253,12 @@ export function VersionUpgraderView({
         <div className="flex flex-wrap items-center justify-between gap-3">
           <div>
             <h2 className="text-base font-semibold m-0">
-              Safe Version Upgrader (อัปเกรดเวอร์ชันปลอดภัย)
+              อัปเกรดเวอร์ชัน
             </h2>
             <p className="text-xs text-slate-400 m-0 mt-0.5">
-              เวอร์ชันปัจจุบัน:{' '}
+              ปัจจุบัน:{' '}
               <strong className="text-slate-200">
-                {plan?.loader || 'server'} {plan?.currentVersion || 'ไม่ระบุ'}
+                {plan?.loader || 'server'} {plan?.currentVersion || '-'}
               </strong>
             </p>
           </div>
@@ -308,13 +308,13 @@ export function VersionUpgraderView({
           >
             <Icons.AlertTriangle size={15} />
             <span>
-              กรุณาปิดเซิร์ฟเวอร์ให้สนิทก่อนอัปเกรดหรือ Rollback เวอร์ชัน
+              ปิดเซิร์ฟก่อนอัปเกรดหรือ Rollback
             </span>
           </div>
         ) : null}
 
         {!canManageServers ? (
-          <div className="rounded-lg border border-slate-700 bg-slate-900/60 px-3.5 py-2.5 text-xs text-slate-300">
+          <div className="rounded-lg border border-[var(--border-default)] bg-slate-900/60 px-3.5 py-2.5 text-xs text-slate-300">
             เฉพาะบัญชี Owner หรือ Admin เท่านั้นที่สามารถสั่งอัปเกรดหรือ Rollback ได้ (คุณสามารถสแกนดูความเข้ากันได้ของม็อดได้)
           </div>
         ) : null}
@@ -347,7 +347,7 @@ export function VersionUpgraderView({
               />
             </div>
 
-            <div className="rounded-lg border border-slate-800 bg-[#0d1218] p-3.5 space-y-2 text-xs">
+            <div className="rounded-lg border border-[var(--border-default)] bg-[var(--bg-input)] p-3.5 space-y-2 text-xs">
               <div className="font-semibold text-slate-200">
                 ตัวเลือกความปลอดภัยระหว่างอัปเกรด:
               </div>
@@ -384,13 +384,13 @@ export function VersionUpgraderView({
             </div>
           </div>
         ) : (
-          <div className="rounded-lg border border-dashed border-slate-800 py-8 text-center text-xs text-slate-400">
-            เลือกเวอร์ชันเป้าหมายด้านบน แล้วกด &quot;สแกนความเข้ากันได้&quot; เพื่อตรวจสอบม็อดทั้งหมดก่อนอัปเกรด
+          <div className="rounded-lg border border-dashed border-[var(--border-default)] py-8 text-center text-xs text-slate-400">
+            เลือกเวอร์ชันแล้วกดสแกน
           </div>
         )}
 
         {activeUpgradeJob ? (
-          <div className="rounded-lg border border-blue-500/40 bg-[#0d1218] p-3.5 space-y-2">
+          <div className="rounded-lg border border-blue-500/40 bg-[var(--bg-input)] p-3.5 space-y-2">
             <div className="flex items-center justify-between text-xs">
               <span className="font-semibold text-blue-200">
                 {activeUpgradeJob.step}

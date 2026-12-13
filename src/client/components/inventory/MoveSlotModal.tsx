@@ -71,7 +71,7 @@ export function MoveSlotModal({
       }}
     >
       <div className="modal-box max-w-2xl p-5 overflow-hidden">
-        <div className="flex items-center justify-between gap-3 pb-3 border-b border-slate-800">
+        <div className="flex items-center justify-between gap-3 pb-3 border-b border-[var(--border-default)]">
           <div className="flex items-center gap-2.5 min-w-0">
             <MinecraftItemIcon
               itemId={sourceItem.id}
@@ -107,7 +107,7 @@ export function MoveSlotModal({
             }`}
             onClick={() => setTargetContainer('inventory')}
           >
-            คลังหลัก (Inventory)
+            คลังหลัก
           </TactileButton>
           <TactileButton
             type="button"
@@ -116,7 +116,7 @@ export function MoveSlotModal({
             }`}
             onClick={() => setTargetContainer('enderchest')}
           >
-            Ender Chest (27 ช่อง)
+            Ender Chest
           </TactileButton>
         </div>
 
@@ -148,7 +148,7 @@ export function MoveSlotModal({
                       ? 'border-emerald-400 bg-emerald-500/15 opacity-55 cursor-not-allowed'
                       : destItem
                         ? 'border-amber-500/40 bg-[#1a2230] hover:border-amber-400 cursor-pointer'
-                        : 'border-slate-800 bg-[#0d1218] hover:border-emerald-400/70 cursor-pointer'
+                        : 'border-[var(--border-default)] bg-[var(--bg-input)] hover:border-emerald-400/70 cursor-pointer'
                   }`}
                 >
                   {destItem ? (
@@ -173,7 +173,7 @@ export function MoveSlotModal({
           </div>
         </div>
 
-        <div className="flex items-center justify-end pt-3 mt-3 border-t border-slate-800">
+        <div className="flex items-center justify-end pt-3 mt-3 border-t border-[var(--border-default)]">
           <TactileButton
             type="button"
             className="btn btn-sm btn-secondary"

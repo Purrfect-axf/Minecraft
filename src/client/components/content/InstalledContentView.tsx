@@ -283,18 +283,18 @@ export function InstalledContentView({
             onClick={() => setExportOpen(true)}
           >
             <Icons.Download size={14} />
-            <span>ส่งออก .mrpack ให้เพื่อน</span>
+            <span>ส่งออก .mrpack</span>
           </TactileButton>
 
           <TactileButton
             type="button"
             className="btn btn-secondary btn-sm flex-1 sm:flex-initial"
             pending={checkingUpdates}
-            pendingText="กำลังตรวจเช็ก..."
+            pendingText="กำลังเช็ก..."
             onClick={handleCheckUpdates}
           >
             <Icons.Refresh size={14} />
-            <span>เช็กอัปเดตทั้งหมด</span>
+            <span>เช็กอัปเดต</span>
           </TactileButton>
         </div>
       </div>
@@ -335,18 +335,18 @@ export function InstalledContentView({
         >
           <Icons.AlertTriangle size={15} />
           <span>
-            เซิร์ฟเวอร์กำลังเปิดอยู่: การเปิด/ปิด อัปเดต หรือลบจะมีผลหลัง Restart เซิร์ฟเวอร์
+            เซิร์ฟเปิดอยู่ — การเปลี่ยนค่ามีผลหลังรีสตาร์ต
           </span>
         </div>
       ) : null}
 
       {/* Configured Resource Pack Section */}
       {resourcePack ? (
-        <section className="panel border-sky-500/35 bg-[#101824] space-y-2">
+        <section className="panel border-blue-500/35 bg-[var(--bg-secondary)] space-y-2">
           <div className="flex flex-wrap items-start justify-between gap-2.5">
             <div className="min-w-0 space-y-1">
               <div className="flex flex-wrap items-center gap-2">
-                <span className="text-xs font-semibold uppercase tracking-wider text-sky-300">
+                <span className="text-xs font-semibold uppercase tracking-wider text-blue-300">
                   Resource Pack (server.properties)
                 </span>
                 {resourcePack.projectId ? (
@@ -405,7 +405,7 @@ export function InstalledContentView({
           {Array.from({ length: 4 }, (_, i) => (
             <div
               key={i}
-              className="panel h-20 animate-pulse bg-[#111720]"
+              className="panel h-20 animate-pulse bg-[var(--bg-surface)]"
             />
           ))}
         </div>
@@ -458,8 +458,8 @@ export function InstalledContentView({
                 key={key}
                 className={`rounded-lg border p-3.5 transition-colors flex flex-col sm:flex-row sm:items-center justify-between gap-3 ${
                   item.enabled
-                    ? 'border-slate-800 bg-[#0d1218]'
-                    : 'border-slate-800/60 bg-[#0a0e13] opacity-75'
+                    ? 'border-[var(--border-default)] bg-[var(--bg-input)]'
+                    : 'border-[var(--border-subtle)] bg-[var(--bg-canvas)] opacity-75'
                 }`}
               >
                 <div className="flex items-start gap-3 min-w-0">
@@ -486,7 +486,7 @@ export function InstalledContentView({
                         </span>
                       ) : (
                         <>
-                          <span className="text-[11px] font-medium px-2 py-0.5 rounded border border-slate-700 bg-[#151c26] text-slate-300">
+                          <span className="text-[11px] font-medium px-2 py-0.5 rounded border border-[var(--border-default)] bg-[var(--bg-surface)] text-slate-300">
                             อัปโหลดเอง
                           </span>
                           <span className="text-[11px] px-1.5 py-0.5 rounded text-slate-400">

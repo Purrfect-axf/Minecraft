@@ -168,14 +168,9 @@ export function ClientExportModal({
         onClick={(e) => e.stopPropagation()}
       >
         <div className="flex items-center justify-between gap-2">
-          <div>
-            <h3 id="client-export-title" className="text-base font-semibold m-0">
-              ส่งออก Client Modpack (.mrpack) สำหรับแจกเพื่อน
-            </h3>
-            <p className="text-xs text-slate-400 m-0 mt-0.5">
-              นำไปเปิดใน Modrinth App หรือ Prism Launcher เพื่อเข้าเล่นเซิร์ฟเวอร์นี้ได้ทันที
-            </p>
-          </div>
+          <h3 id="client-export-title" className="text-base font-semibold m-0">
+            ส่งออก .mrpack
+          </h3>
           <button
             type="button"
             className="btn-icon"
@@ -193,7 +188,7 @@ export function ClientExportModal({
               htmlFor="export-pack-name"
               className="block text-slate-300 font-medium mb-1"
             >
-              ชื่อแพ็ก (Pack Name)
+              ชื่อแพ็ก
             </label>
             <input
               id="export-pack-name"
@@ -236,11 +231,11 @@ export function ClientExportModal({
         </label>
 
         {loading ? (
-          <div className="rounded-lg border border-slate-800 bg-[#0d1218] p-4 text-xs text-slate-400 text-center">
+          <div className="rounded-lg border border-[var(--border-default)] bg-[var(--bg-input)] p-4 text-xs text-slate-400 text-center">
             กำลังวิเคราะห์ม็อดฝั่ง Client และตรวจสอบข้อมูล Modrinth...
           </div>
         ) : modlist ? (
-          <div className="rounded-lg border border-slate-800 bg-[#0d1218] p-3.5 space-y-2.5 text-xs">
+          <div className="rounded-lg border border-[var(--border-default)] bg-[var(--bg-input)] p-3.5 space-y-2.5 text-xs">
             <div className="flex items-center justify-between">
               <span className="font-semibold text-slate-200">
                 สรุปม็อดฝั่ง Client ({modlist.items.length} ตัว พร้อมแจกเพื่อน)
@@ -260,7 +255,7 @@ export function ClientExportModal({
               </li>
               <li>
                 แพ็กรวมใน overrides/mods (ไฟล์อัปโหลดเอง):{' '}
-                <strong className="text-sky-300">
+                <strong className="text-blue-300">
                   {customCount} ตัว ({formatBytes(modlist.totalOverridesBytes)})
                 </strong>
               </li>
@@ -271,7 +266,7 @@ export function ClientExportModal({
             </ul>
 
             {showList ? (
-              <div className="max-h-48 overflow-y-auto border-t border-slate-800 pt-2 space-y-1">
+              <div className="max-h-48 overflow-y-auto border-t border-[var(--border-default)] pt-2 space-y-1">
                 {modlist.items.length === 0 ? (
                   <div className="text-slate-500">ไม่มีม็อดในโฟลเดอร์ mods/ ที่เปิดใช้งาน</div>
                 ) : (
@@ -285,7 +280,7 @@ export function ClientExportModal({
                         className={`text-[10px] px-1.5 py-0.5 rounded border shrink-0 ${
                           item.source === 'modrinth'
                             ? 'bg-emerald-500/15 text-emerald-300 border-emerald-500/35'
-                            : 'bg-sky-500/15 text-sky-300 border-sky-500/35'
+                            : 'bg-blue-500/15 text-blue-300 border-blue-500/35'
                         }`}
                       >
                         {item.source === 'modrinth' ? 'Modrinth' : 'Overrides'}
@@ -315,19 +310,19 @@ export function ClientExportModal({
             onClick={() => void handleCopyList()}
           >
             <Icons.Copy size={14} />
-            <span>คัดลอกรายชื่อม็อดทั้งหมด</span>
+            <span>คัดลอกรายชื่อ</span>
           </TactileButton>
 
           <TactileButton
             type="button"
             className="btn btn-primary btn-sm w-full sm:w-auto"
             pending={downloading}
-            pendingText="กำลังสร้าง .mrpack..."
+            pendingText="กำลังสร้าง..."
             disabled={loading}
             onClick={() => void handleDownloadMrpack()}
           >
             <Icons.Download size={14} />
-            <span>สร้างและดาวน์โหลด .mrpack</span>
+            <span>ดาวน์โหลด .mrpack</span>
           </TactileButton>
         </div>
       </div>

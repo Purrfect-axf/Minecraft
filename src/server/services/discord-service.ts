@@ -1,5 +1,5 @@
 export class DiscordService {
-  public readonly webhookUrl: string;
+  public webhookUrl: string;
   private readonly getServerIpPort: (serverName: string) => Promise<string> | string;
   private readonly messageIds = new Map<string, string>();
 
@@ -12,6 +12,10 @@ export class DiscordService {
   } = {}) {
     this.webhookUrl = String(webhookUrl || '').trim();
     this.getServerIpPort = getServerIpPort || (() => 'ไม่ทราบ');
+  }
+
+  setWebhookUrl(url: string): void {
+    this.webhookUrl = String(url || '').trim();
   }
 
   renameServer(oldName: string, newName: string): void {

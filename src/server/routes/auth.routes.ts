@@ -1,6 +1,7 @@
 import { Hono } from 'hono';
 import type { DashboardDatabase } from '../db/sqlite.ts';
 import {
+  DEFAULT_SESSION_TTL_SECONDS,
   getPermissionsForRole,
   type SecurityManager,
 } from '../middleware/auth.ts';
@@ -48,7 +49,7 @@ export function createAuthRoutes({
 
     c.header(
       'Set-Cookie',
-      `dashboard_session=${result.token}; HttpOnly; SameSite=Strict; Path=/; Max-Age=43200`,
+      `dashboard_session=${result.token}; HttpOnly; SameSite=Strict; Path=/; Max-Age=${DEFAULT_SESSION_TTL_SECONDS}`,
     );
     db.insertAuditLog({
       user: result.user.username,

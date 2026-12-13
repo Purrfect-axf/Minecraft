@@ -104,19 +104,19 @@ export function WorldAutomationTab({
             [
               {
                 id: 'control',
-                desktopLabel: 'ควบคุมโลก & Gamerules',
+                desktopLabel: 'ควบคุมโลก',
                 mobileLabel: 'ควบคุมโลก',
                 icon: Icons.Globe,
               },
               {
                 id: 'worlds',
-                desktopLabel: 'จัดการหลายโลก & มิติ',
-                mobileLabel: 'หลายโลก/มิติ',
+                desktopLabel: 'หลายโลก',
+                mobileLabel: 'หลายโลก',
                 icon: Icons.Layers,
               },
               {
                 id: 'schedules',
-                desktopLabel: `ตั้งเวลาอัตโนมัติ (${tasks.length})`,
+                desktopLabel: `ตั้งเวลา (${tasks.length})`,
                 mobileLabel: `ตั้งเวลา (${tasks.length})`,
                 icon: Icons.Clock,
               },

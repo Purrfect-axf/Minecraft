@@ -921,7 +921,7 @@ export function InventoryModal({
               ? `${fallbackLabel} (ว่าง)`
               : `${fallbackLabel} (ว่าง — คลิกขวาหรือเลือกเพื่อเสก/วางไอเทม)`
           }
-          className={`${stateClasses} border-slate-800/80 bg-[#0d1218] text-[11px] text-slate-600`}
+          className={`${stateClasses} border-slate-800/80 bg-[var(--bg-input)] text-[11px] text-slate-600`}
         >
           <span>{fallbackLabel}</span>
         </button>
@@ -971,7 +971,7 @@ export function InventoryModal({
         className={`${stateClasses} ${
           item.enchanted
             ? 'border-purple-400/60 bg-purple-950/30'
-            : 'border-slate-700 bg-[#1c2533]'
+            : 'border-[var(--border-default)] bg-[var(--bg-elevated)]'
         }`}
       >
         <MinecraftItemIcon
@@ -1044,8 +1044,8 @@ export function InventoryModal({
     return (
       <>
         {/* Desktop Side Panel (>=1024px, width 280px) */}
-        <aside className="hidden lg:flex w-[280px] shrink-0 flex-col rounded-lg border border-slate-800 bg-[#0d1218] p-3 space-y-3">
-          <div className="flex items-center justify-between border-b border-slate-800 pb-2">
+        <aside className="hidden lg:flex w-[280px] shrink-0 flex-col rounded-lg border border-[var(--border-default)] bg-[var(--bg-input)] p-3 space-y-3">
+          <div className="flex items-center justify-between border-b border-[var(--border-default)] pb-2">
             <span className="text-xs font-semibold text-slate-300">
               ตรวจสอบช่องไอเทม
             </span>
@@ -1139,7 +1139,7 @@ export function InventoryModal({
                 ) : null}
 
                 {currentItem.unbreakable || inspected?.unbreakable ? (
-                  <div className="inline-flex items-center gap-1 rounded px-2 py-0.5 text-[11px] bg-sky-500/15 border border-sky-500/35 text-sky-200">
+                  <div className="inline-flex items-center gap-1 rounded px-2 py-0.5 text-[11px] bg-blue-500/15 border border-blue-500/35 text-blue-200">
                     <Icons.Shield size={11} />
                     <span>Unbreakable</span>
                   </div>
@@ -1176,7 +1176,7 @@ export function InventoryModal({
                     <div className="text-[11px] font-semibold text-slate-400">
                       Lore
                     </div>
-                    <div className="rounded bg-slate-900/80 border border-slate-800 p-2 text-[11px] text-slate-300 space-y-0.5 break-words">
+                    <div className="rounded bg-slate-900/80 border border-[var(--border-default)] p-2 text-[11px] text-slate-300 space-y-0.5 break-words">
                       {loreList.map((line, i) => (
                         <div key={i}>{line}</div>
                       ))}
@@ -1185,7 +1185,7 @@ export function InventoryModal({
                 ) : null}
               </div>
 
-              <div className="space-y-1.5 pt-2 border-t border-slate-800">
+              <div className="space-y-1.5 pt-2 border-t border-[var(--border-default)]">
                 <TactileButton
                   type="button"
                   className="btn btn-xs btn-secondary w-full"
@@ -1234,7 +1234,7 @@ export function InventoryModal({
 
         {/* Mobile Sticky Bottom Inspector Bar (<1024px) */}
         {selectedSlot ? (
-          <div className="lg:hidden sticky bottom-0 z-10 rounded-lg border border-slate-700 bg-[#121a24] p-2.5 shadow-lg">
+          <div className="lg:hidden sticky bottom-0 z-10 rounded-lg border border-[var(--border-default)] bg-[#121a24] p-2.5 shadow-lg">
             {currentItem ? (
               <div className="flex items-center justify-between gap-2">
                 <div className="flex items-center gap-2 min-w-0 flex-1">
@@ -1314,22 +1314,22 @@ export function InventoryModal({
       >
         <div className="modal-box max-w-4xl p-4 sm:p-5 overflow-hidden">
           {/* Header */}
-          <div className="flex items-center justify-between gap-3 pb-3 border-b border-slate-800">
+          <div className="flex items-center justify-between gap-3 pb-3 border-b border-[var(--border-default)]">
             <div className="flex flex-wrap items-center gap-2 min-w-0">
               <h2 id="inv-modal-title" className="text-base font-semibold m-0 truncate">
-                จัดการคลัง Pro: {playerName}
+                คลัง: {playerName}
               </h2>
               {source === 'rcon' ? (
                 <span className="text-[11px] px-2 py-0.5 rounded-full border border-emerald-500/40 bg-emerald-500/15 text-emerald-300">
-                  ออนไลน์ (RCON Live)
+                  ออนไลน์
                 </span>
               ) : source === 'playerdata' ? (
                 <span className="text-[11px] px-2 py-0.5 rounded-full border border-amber-500/40 bg-amber-500/15 text-amber-200">
                   ออฟไลน์ (อ่านอย่างเดียว)
                 </span>
               ) : (
-                <span className="text-[11px] px-2 py-0.5 rounded-full border border-slate-700 bg-slate-800 text-slate-400">
-                  ไม่พบข้อมูลคลัง
+                <span className="text-[11px] px-2 py-0.5 rounded-full border border-[var(--border-default)] bg-slate-800 text-slate-400">
+                  ไม่พบข้อมูล
                 </span>
               )}
             </div>
@@ -1356,7 +1356,7 @@ export function InventoryModal({
           </div>
 
           {/* Player Vitals Bar */}
-          <div className="py-2.5 px-3 mt-2.5 rounded-lg border border-slate-800 bg-[#0d1218] flex flex-wrap items-center justify-between gap-3">
+          <div className="py-2.5 px-3 mt-2.5 rounded-lg border border-[var(--border-default)] bg-[var(--bg-input)] flex flex-wrap items-center justify-between gap-3">
             <div className="flex flex-wrap items-center gap-4 min-w-0">
               {/* HP */}
               <div className="w-28 space-y-1">
@@ -1424,7 +1424,7 @@ export function InventoryModal({
                         'คัดลอกพิกัดผู้เล่นแล้ว',
                       )
                     }
-                    className="inline-flex items-center gap-1 px-2 py-0.5 rounded border border-slate-700 bg-slate-900 text-[11px] text-slate-200 hover:border-slate-500 tabular-nums"
+                    className="inline-flex items-center gap-1 px-2 py-0.5 rounded border border-[var(--border-default)] bg-slate-900 text-[11px] text-slate-200 hover:border-slate-500 tabular-nums"
                   >
                     <span>
                       {Math.round(vitals.pos.x)}, {Math.round(vitals.pos.y)},{' '}
@@ -1487,10 +1487,10 @@ export function InventoryModal({
             >
               {(
                 [
-                  { id: 'inventory', label: 'คลังหลัก (Inventory)' },
-                  { id: 'enderchest', label: 'Ender Chest (27)' },
-                  { id: 'history', label: `ประวัติการยึด (${history.length})` },
-                  { id: 'snapshots', label: `Snapshot คลัง (${snapshots.length})` },
+                  { id: 'inventory', label: 'คลังหลัก' },
+                  { id: 'enderchest', label: 'Ender Chest' },
+                  { id: 'history', label: `ประวัติ (${history.length})` },
+                  { id: 'snapshots', label: `Snapshot (${snapshots.length})` },
                 ] as const
               ).map((tab) => {
                 const active = subTab === tab.id;
@@ -1520,16 +1520,16 @@ export function InventoryModal({
           <div className="flex-1 overflow-y-auto pr-1 pt-3 space-y-3">
             {source === 'playerdata' ? (
               <div className="rounded-lg p-2.5 text-xs border border-amber-500/40 bg-amber-500/10 text-amber-200">
-                โหมดดูคลังออฟไลน์ (อ่านจากไฟล์ playerdata): ตรวจสอบไอเทม/Ender Chest และบันทึก Snapshot ได้ตามปกติ แต่ปิดการแก้ไขขณะผู้เล่นออฟไลน์
+                ออฟไลน์ — ดูคลังและบันทึก Snapshot ได้อย่างเดียว
               </div>
             ) : source === 'none' && !loadError && !loading ? (
-              <div className="rounded-lg p-3 text-xs border border-slate-700 bg-[#0d1218] text-slate-300">
-                ไม่พบข้อมูลคลังผู้เล่นในขณะนี้ (ผู้เล่นอาจยังไม่ได้ออนไลน์หรือยังไม่มีไฟล์บันทึกข้อมูลผู้เล่น)
+              <div className="rounded-lg p-3 text-xs border border-[var(--border-default)] bg-[var(--bg-input)] text-slate-300">
+                ยังไม่มีข้อมูลคลัง
               </div>
             ) : null}
 
             {clipboard && !isReadOnlyOffline && (subTab === 'inventory' || subTab === 'enderchest') ? (
-              <div className="rounded-lg px-3 py-2 text-xs border border-sky-500/40 bg-sky-500/10 text-sky-200 flex flex-wrap items-center justify-between gap-2">
+              <div className="rounded-lg px-3 py-2 text-xs border border-blue-500/40 bg-blue-500/10 text-blue-200 flex flex-wrap items-center justify-between gap-2">
                 <div className="flex items-center gap-2 min-w-0">
                   <MinecraftItemIcon
                     itemId={clipboard.itemId}
@@ -1625,7 +1625,7 @@ export function InventoryModal({
                     ) : null}
                   </div>
                   {Object.keys(enderMap).length === 0 && !loading ? (
-                    <div className="rounded-lg border border-slate-800 bg-[#0d1218] p-3 text-xs text-slate-400">
+                    <div className="rounded-lg border border-[var(--border-default)] bg-[var(--bg-input)] p-3 text-xs text-slate-400">
                       ยังไม่มีไอเทมใน Ender Chest ของ {playerName}
                     </div>
                   ) : null}
@@ -1659,7 +1659,7 @@ export function InventoryModal({
                     return (
                       <div
                         key={entry.id}
-                        className="flex flex-wrap sm:flex-nowrap items-center justify-between gap-3 rounded-lg border border-slate-800 bg-[#0d1218] p-3"
+                        className="flex flex-wrap sm:flex-nowrap items-center justify-between gap-3 rounded-lg border border-[var(--border-default)] bg-[var(--bg-input)] p-3"
                       >
                         <div className="flex items-start gap-3 min-w-0">
                           <MinecraftItemIcon
@@ -1754,7 +1754,7 @@ export function InventoryModal({
           </div>
 
           {/* Footer */}
-          <div className="flex flex-wrap items-center justify-between gap-2 pt-3 mt-3 border-t border-slate-800">
+          <div className="flex flex-wrap items-center justify-between gap-2 pt-3 mt-3 border-t border-[var(--border-default)]">
             {!isReadOnlyOffline ? (
               <TactileButton
                 type="button"

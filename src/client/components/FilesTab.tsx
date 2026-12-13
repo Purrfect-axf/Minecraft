@@ -315,7 +315,7 @@ export function FilesTab({
               onClick={() => fileInputRef.current?.click()}
             >
               <Icons.Upload size={14} />
-              <span>อัปโหลดไฟล์</span>
+              <span>อัปโหลด</span>
             </TactileButton>
           </div>
         </div>
@@ -346,7 +346,7 @@ export function FilesTab({
 
         {/* Upload Progress (GPU scaleX) */}
         {uploadState ? (
-          <div className="rounded-lg border border-blue-500/35 bg-[#0d1218] p-3 space-y-2">
+          <div className="rounded-lg border border-[var(--accent-soft-border)] bg-[var(--bg-input)] p-3 space-y-2">
             <div className="flex items-center justify-between gap-2 text-xs">
               <span className="font-medium truncate">
                 กำลังอัปโหลด: {uploadState.fileName}
@@ -373,150 +373,159 @@ export function FilesTab({
       </div>
 
       {/* Files List */}
-      <div className="panel p-0 overflow-hidden">
-        {filteredItems.length === 0 ? (
-          <div className="py-12 text-center text-sm text-slate-400">
-            {search.trim()
-              ? 'ไม่พบไฟล์ที่ตรงกับคำค้นหา'
-              : 'โฟลเดอร์นี้ว่างเปล่า ลากไฟล์มาวางเพื่ออัปโหลดได้'}
-          </div>
-        ) : (
-          <div className="divide-y divide-slate-800/80">
-            {filteredItems.map((entry) => {
-              const rel = joinRel(entry.name);
-              const isZip = !entry.isDir && /\.zip$/i.test(entry.name);
-              return (
-                <div
-                  key={entry.name}
-                  className="interactive-row flex flex-wrap sm:flex-nowrap items-center justify-between gap-2 px-4 py-2.5"
-                >
-                  <button
-                    type="button"
-                    onClick={() =>
-                      entry.isDir ? loadFiles(rel) : openEditor(entry.name)
-                    }
-                    className="flex items-center gap-2.5 min-w-0 flex-1 text-left cursor-pointer bg-transparent border-0 text-slate-100 p-0"
-                  >
-                    <span className={entry.isDir ? 'text-amber-400' : 'text-slate-400'}>
-                      {entry.isDir ? <Icons.Folder size={16} /> : <Icons.File size={16} />}
-                    </span>
-                    <div className="flex-1 min-w-0 flex flex-col sm:flex-row sm:items-center sm:justify-between sm:gap-4">
-                      <span className="text-sm font-medium truncate">
-                        {entry.name}
-                      </span>
-                      <span className="text-[11px] sm:text-xs text-slate-500 sm:text-slate-400 tabular-nums sm:w-24 sm:text-right shrink-0">
-                        {entry.isDir ? 'โฟลเดอร์' : `${entry.size} KB`}
-                      </span>
-                    </div>
-                  </button>
+      {filteredItems.length === 0 ? (
+        <div className="panel py-12 text-center text-sm text-[var(--text-secondary)]">
+          {search.trim()
+            ? 'ไม่พบไฟล์'
+            : 'โฟลเดอร์ว่าง (ลากไฟล์มาวางได้)'}
+        </div>
+      ) : (
+        <div className="table-wrap">
+          <table className="data-table">
+            <thead>
+              <tr>
+                <th>ชื่อ</th>
+                <th>ขนาด</th>
+                <th className="text-right">จัดการ</th>
+              </tr>
+            </thead>
+            <tbody>
+              {filteredItems.map((entry) => {
+                const rel = joinRel(entry.name);
+                const isZip = !entry.isDir && /\.zip$/i.test(entry.name);
+                return (
+                  <tr key={entry.name}>
+                    <td className="max-w-[260px]">
+                      <button
+                        type="button"
+                        onClick={() =>
+                          entry.isDir ? loadFiles(rel) : openEditor(entry.name)
+                        }
+                        className="flex items-center gap-2.5 min-w-0 w-full text-left cursor-pointer bg-transparent border-0 text-[var(--text-primary)] p-0 hover:text-[var(--accent-light)]"
+                      >
+                        <span className={entry.isDir ? 'text-amber-400 shrink-0' : 'text-[var(--text-secondary)] shrink-0'}>
+                          {entry.isDir ? <Icons.Folder size={16} /> : <Icons.File size={16} />}
+                        </span>
+                        <span className="text-sm font-medium truncate">
+                          {entry.name}
+                        </span>
+                      </button>
+                    </td>
 
-                  <div className="flex flex-wrap items-center gap-1">
-                    {!entry.isDir ? (
-                      <>
+                    <td className="tabular-nums whitespace-nowrap text-[var(--text-secondary)]">
+                      {entry.isDir ? 'โฟลเดอร์' : `${entry.size} KB`}
+                    </td>
+
+                    <td className="text-right">
+                      <div className="inline-flex flex-wrap justify-end items-center gap-1">
+                        {!entry.isDir ? (
+                          <>
+                            <TactileButton
+                              type="button"
+                              className="btn btn-xs btn-secondary"
+                              onClick={() => openEditor(entry.name)}
+                            >
+                              แก้ไข/ดู
+                            </TactileButton>
+                            <a
+                              href={buildApiUrl(
+                                `/api/download?serverName=${encodeURIComponent(
+                                  serverName,
+                                )}&type=file&path=${encodeURIComponent(rel)}`,
+                              )}
+                              className="btn btn-xs btn-secondary"
+                            >
+                              ดาวน์โหลด
+                            </a>
+                          </>
+                        ) : null}
+
                         <TactileButton
                           type="button"
                           className="btn btn-xs btn-secondary"
-                          onClick={() => openEditor(entry.name)}
+                          onClick={() => handleRename(entry.name)}
                         >
-                          แก้ไข/ดู
+                          เปลี่ยนชื่อ
                         </TactileButton>
-                        <a
-                          href={buildApiUrl(
-                            `/api/download?serverName=${encodeURIComponent(
-                              serverName,
-                            )}&type=file&path=${encodeURIComponent(rel)}`,
-                          )}
+
+                        <TactileButton
+                          type="button"
                           className="btn btn-xs btn-secondary"
+                          onClick={async () => {
+                            try {
+                              await apiPost('/api/files/duplicate', {
+                                serverName,
+                                filePath: rel,
+                              });
+                              onToast('success', `ทำสำเนา "${entry.name}" แล้ว`);
+                              await loadFiles(subPath);
+                            } catch (err) {
+                              onToast('error', (err as Error).message);
+                            }
+                          }}
                         >
-                          ดาวน์โหลด
-                        </a>
-                      </>
-                    ) : null}
+                          ทำสำเนา
+                        </TactileButton>
 
-                    <TactileButton
-                      type="button"
-                      className="btn btn-xs btn-secondary"
-                      onClick={() => handleRename(entry.name)}
-                    >
-                      เปลี่ยนชื่อ
-                    </TactileButton>
+                        {isZip ? (
+                          <TactileButton
+                            type="button"
+                            className="btn btn-xs btn-secondary"
+                            onClick={async () => {
+                              try {
+                                const rep = await apiPost<{ extractedFiles: number }>(
+                                  '/api/files/unzip',
+                                  { serverName, filePath: rel },
+                                );
+                                onToast(
+                                  'success',
+                                  `แตกไฟล์สำเร็จ (${rep.extractedFiles} ไฟล์)`,
+                                );
+                                await loadFiles(subPath);
+                              } catch (err) {
+                                onToast('error', (err as Error).message);
+                              }
+                            }}
+                          >
+                            Unzip
+                          </TactileButton>
+                        ) : (
+                          <TactileButton
+                            type="button"
+                            className="btn btn-xs btn-secondary"
+                            onClick={async () => {
+                              try {
+                                await apiPost('/api/files/zip', {
+                                  serverName,
+                                  filePath: rel,
+                                });
+                                onToast('success', `บีบอัด "${entry.name}.zip" แล้ว`);
+                                await loadFiles(subPath);
+                              } catch (err) {
+                                onToast('error', (err as Error).message);
+                              }
+                            }}
+                          >
+                            Zip
+                          </TactileButton>
+                        )}
 
-                    <TactileButton
-                      type="button"
-                      className="btn btn-xs btn-secondary"
-                      onClick={async () => {
-                        try {
-                          await apiPost('/api/files/duplicate', {
-                            serverName,
-                            filePath: rel,
-                          });
-                          onToast('success', `ทำสำเนา "${entry.name}" แล้ว`);
-                          await loadFiles(subPath);
-                        } catch (err) {
-                          onToast('error', (err as Error).message);
-                        }
-                      }}
-                    >
-                      ทำสำเนา
-                    </TactileButton>
-
-                    {isZip ? (
-                      <TactileButton
-                        type="button"
-                        className="btn btn-xs btn-secondary"
-                        onClick={async () => {
-                          try {
-                            const rep = await apiPost<{ extractedFiles: number }>(
-                              '/api/files/unzip',
-                              { serverName, filePath: rel },
-                            );
-                            onToast(
-                              'success',
-                              `แตกไฟล์สำเร็จ (${rep.extractedFiles} ไฟล์)`,
-                            );
-                            await loadFiles(subPath);
-                          } catch (err) {
-                            onToast('error', (err as Error).message);
-                          }
-                        }}
-                      >
-                        Unzip
-                      </TactileButton>
-                    ) : (
-                      <TactileButton
-                        type="button"
-                        className="btn btn-xs btn-secondary"
-                        onClick={async () => {
-                          try {
-                            await apiPost('/api/files/zip', {
-                              serverName,
-                              filePath: rel,
-                            });
-                            onToast('success', `บีบอัด "${entry.name}.zip" แล้ว`);
-                            await loadFiles(subPath);
-                          } catch (err) {
-                            onToast('error', (err as Error).message);
-                          }
-                        }}
-                      >
-                        Zip
-                      </TactileButton>
-                    )}
-
-                    <TactileButton
-                      type="button"
-                      className="btn btn-xs btn-danger-outline"
-                      onClick={() => handleDelete(entry)}
-                    >
-                      ลบ
-                    </TactileButton>
-                  </div>
-                </div>
-              );
-            })}
-          </div>
-        )}
-      </div>
+                        <TactileButton
+                          type="button"
+                          className="btn btn-xs btn-danger-outline"
+                          onClick={() => handleDelete(entry)}
+                        >
+                          ลบ
+                        </TactileButton>
+                      </div>
+                    </td>
+                  </tr>
+                );
+              })}
+            </tbody>
+          </table>
+        </div>
+      )}
 
       {/* Text / Code Editor Modal */}
       {editor ? (
@@ -529,7 +538,7 @@ export function FilesTab({
           }}
         >
           <div className="modal-box max-w-4xl p-5">
-            <div className="flex items-center justify-between gap-2 pb-3 border-b border-slate-800">
+            <div className="flex items-center justify-between gap-2 pb-3 border-b border-[var(--border-default)]">
               <div className="mono text-sm font-semibold truncate">
                 {editor.filePath}
               </div>
@@ -559,7 +568,7 @@ export function FilesTab({
               }
             />
 
-            <div className="flex items-center justify-between gap-2 pt-3 mt-3 border-t border-slate-800">
+            <div className="flex items-center justify-between gap-2 pt-3 mt-3 border-t border-[var(--border-default)]">
               <span className="text-xs text-slate-400">
                 {editor.isPartial ? 'Read-Only Mode' : 'กด Ctrl+S เพื่อบันทึกเร็ว'}
               </span>

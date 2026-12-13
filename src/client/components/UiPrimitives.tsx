@@ -14,7 +14,7 @@ export function StatusBadge({
     { label: string; color: string; bg: string; border: string }
   > = {
     online: {
-      label: 'ออนไลน์',
+      label: 'เปิดอยู่',
       color: 'var(--status-online)',
       bg: 'var(--status-online-bg)',
       border: 'var(--status-online-border)',
@@ -32,13 +32,13 @@ export function StatusBadge({
       border: 'var(--status-stopping-border)',
     },
     crashed: {
-      label: 'ล่ม (Crashed)',
+      label: 'Error',
       color: 'var(--status-crashed)',
       bg: 'var(--status-crashed-bg)',
       border: 'var(--status-crashed-border)',
     },
     'backing-up': {
-      label: 'กำลัง Backup',
+      label: 'กำลัง Backup...',
       color: 'var(--status-backup)',
       bg: 'var(--status-backup-bg)',
       border: 'var(--status-backup-border)',

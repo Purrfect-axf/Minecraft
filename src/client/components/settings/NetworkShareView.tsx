@@ -180,8 +180,8 @@ export function NetworkShareView({
       <section className="panel space-y-3.5">
         <div className="flex items-center justify-between gap-2">
           <h2 className="text-base font-semibold m-0 flex items-center gap-2">
-            <Icons.Globe size={17} className="text-sky-400" />
-            <span>1. ที่อยู่เชื่อมต่อสำหรับผู้เล่น (Radmin VPN / LAN)</span>
+            <Icons.Globe size={17} className="text-blue-400" />
+            <span>IP ชวนเพื่อน</span>
           </h2>
           <TactileButton
             type="button"
@@ -196,7 +196,7 @@ export function NetworkShareView({
 
         <div className="space-y-2.5 text-xs">
           {/* TCP Port Status */}
-          <div className="flex items-center justify-between px-3 py-2.5 rounded-lg border border-slate-800 bg-[#0d1218]">
+          <div className="flex items-center justify-between px-3 py-2.5 rounded-lg border border-[var(--border-default)] bg-[var(--bg-input)]">
             <span className="text-slate-400">สถานะพอร์ต TCP</span>
             <div className="flex items-center gap-2">
               <span className="mono font-bold text-slate-100">
@@ -206,7 +206,7 @@ export function NetworkShareView({
                 className={`inline-flex items-center gap-1.5 px-2 py-0.5 rounded-full border ${
                   status?.portListening
                     ? 'bg-emerald-500/15 border-emerald-500/35 text-emerald-300'
-                    : 'bg-slate-800 border-slate-700 text-slate-400'
+                    : 'bg-slate-800 border-[var(--border-default)] text-slate-400'
                 }`}
               >
                 <span
@@ -222,7 +222,7 @@ export function NetworkShareView({
           </div>
 
           {/* Radmin VPN IP */}
-          <div className="flex items-center justify-between px-3 py-2.5 rounded-lg border border-slate-800 bg-[#0d1218]">
+          <div className="flex items-center justify-between px-3 py-2.5 rounded-lg border border-[var(--border-default)] bg-[var(--bg-input)]">
             <div className="min-w-0">
               <div className="text-slate-400 flex items-center gap-1.5">
                 <span>Radmin VPN IP</span>
@@ -261,9 +261,9 @@ export function NetworkShareView({
           </div>
 
           {/* LAN IP */}
-          <div className="flex items-center justify-between px-3 py-2.5 rounded-lg border border-slate-800 bg-[#0d1218]">
+          <div className="flex items-center justify-between px-3 py-2.5 rounded-lg border border-[var(--border-default)] bg-[var(--bg-input)]">
             <div className="min-w-0">
-              <div className="text-slate-400">LAN IP (Wi-Fi / สายแลนเดียวกัน)</div>
+              <div className="text-slate-400">LAN</div>
               <div className="mono font-semibold text-slate-100 mt-0.5 truncate">
                 {status?.lanAddress || '127.0.0.1:25565'}
               </div>
@@ -292,9 +292,9 @@ export function NetworkShareView({
 
           {/* Custom Public Address (only shown when configured) */}
           {savedCustomAddress || envPublicAddress ? (
-            <div className="flex items-center justify-between px-3 py-2.5 rounded-lg border border-sky-500/35 bg-sky-950/20">
+            <div className="flex items-center justify-between px-3 py-2.5 rounded-lg border border-blue-500/35 bg-blue-950/20">
               <div className="min-w-0">
-                <div className="text-sky-300">
+                <div className="text-blue-300">
                   {savedCustomAddress
                     ? 'IP กำหนดเอง (Public Address)'
                     : 'PUBLIC_HOST (.env)'}
@@ -329,8 +329,8 @@ export function NetworkShareView({
 
         {/* Invite Preview + Copy Actions */}
         <div className="space-y-2 pt-1">
-          <div className="text-xs text-slate-400">ตัวอย่างข้อความชวนเพื่อนเข้าเล่น</div>
-          <pre className="p-3 rounded-lg border border-slate-800 bg-[#0d1218] text-xs text-slate-200 whitespace-pre-wrap font-sans m-0">
+          <div className="text-xs text-slate-400">ตัวอย่างคำชวน</div>
+          <pre className="p-3 rounded-lg border border-[var(--border-default)] bg-[var(--bg-input)] text-xs text-slate-200 whitespace-pre-wrap font-sans m-0">
             {inviteText}
           </pre>
 
@@ -342,7 +342,7 @@ export function NetworkShareView({
                 void copyText(
                   'primary',
                   primaryAddress,
-                  `คัดลอก IP หลัก (${primaryAddress}) แล้ว`,
+                  `คัดลอก IP (${primaryAddress}) แล้ว`,
                 )
               }
             >
@@ -352,7 +352,7 @@ export function NetworkShareView({
                 <Icons.Copy size={14} />
               )}
               <span>
-                {copiedKey === 'primary' ? 'คัดลอก IP แล้ว' : 'คัดลอก IP หลัก'}
+                {copiedKey === 'primary' ? 'คัดลอกแล้ว' : 'คัดลอก IP'}
               </span>
             </TactileButton>
 
@@ -363,7 +363,7 @@ export function NetworkShareView({
                 void copyText(
                   'invite',
                   inviteText,
-                  'คัดลอกข้อความชวนเพื่อนเรียบร้อย',
+                  'คัดลอกคำชวนแล้ว',
                 )
               }
             >
@@ -373,9 +373,7 @@ export function NetworkShareView({
                 <Icons.Send size={14} />
               )}
               <span>
-                {copiedKey === 'invite'
-                  ? 'คัดลอกคำชวนแล้ว'
-                  : 'คัดลอกข้อความชวนเพื่อน'}
+                {copiedKey === 'invite' ? 'คัดลอกแล้ว' : 'คัดลอกคำชวน'}
               </span>
             </TactileButton>
 
@@ -396,21 +394,15 @@ export function NetworkShareView({
 
       {/* Card 2: Custom Public Address & Welcome Note Settings */}
       <section className="panel space-y-3.5">
-        <div>
-          <h2 className="text-base font-semibold m-0 flex items-center gap-2">
-            <Icons.Edit size={16} className="text-emerald-400" />
-            <span>2. ตั้งค่า IP กำหนดเอง &amp; ข้อความต้อนรับ</span>
-          </h2>
-          <p className="text-xs text-slate-400 m-0 mt-1">
-            หากต้องการส่งโดเมน/IP เฉพาะให้ผู้เล่นแทนค่าอัตโนมัติ (Radmin VPN / LAN)
-            สามารถกรอกทับได้ที่นี่ (เว้นว่างเพื่อใช้ IP อัตโนมัติ)
-          </p>
-        </div>
+        <h2 className="text-base font-semibold m-0 flex items-center gap-2">
+          <Icons.Edit size={16} className="text-emerald-400" />
+          <span>IP กำหนดเอง &amp; ข้อความต้อนรับ</span>
+        </h2>
 
         <form onSubmit={(e) => void handleSaveShare(e)} className="space-y-3">
           <div>
             <label className="block text-xs text-slate-300 mb-1">
-              IP กำหนดเอง (Public Address)
+              IP กำหนดเอง (เว้นว่างได้)
             </label>
             <input
               type="text"
@@ -420,7 +412,7 @@ export function NetworkShareView({
               placeholder={
                 status?.radminAddress ||
                 status?.lanAddress ||
-                'เช่น 26.88.12.5:25565 หรือ play.example.com'
+                '26.88.12.5:25565'
               }
               className="field-input w-full text-xs font-mono"
             />
@@ -428,35 +420,32 @@ export function NetworkShareView({
 
           <div>
             <label className="block text-xs text-slate-300 mb-1">
-              ข้อความต้อนรับ / คำแนะนำผู้เล่น (Welcome Note)
+              ข้อความต้อนรับ
             </label>
             <textarea
               rows={3}
               disabled={!canManageServers}
               value={welcomeNote}
               onChange={(e) => setWelcomeNote(e.target.value)}
-              placeholder="เช่น เปิดเล่นทุกวัน 19:00-24:00 น. เข้าวง Radmin ชื่อ MyMC ก่อนเข้าเกม"
+              placeholder="เช่น เปิดเล่น 19:00-24:00"
               className="field-input w-full text-xs"
             />
           </div>
 
           {canManageServers ? (
-            <div className="flex items-center justify-between gap-2 pt-1">
-              <span className="text-[11px] text-slate-400">
-                ใช้สำหรับสร้างการ์ดชวนเพื่อนและส่งขึ้น Discord Webhook
-              </span>
+            <div className="flex items-center justify-end gap-2 pt-1">
               <TactileButton
                 type="submit"
                 className="btn btn-sm btn-primary"
                 disabled={savingShare}
               >
                 <Icons.Check size={14} />
-                <span>{savingShare ? 'กำลังบันทึก...' : 'บันทึกการตั้งค่า'}</span>
+                <span>{savingShare ? 'กำลังบันทึก...' : 'บันทึก'}</span>
               </TactileButton>
             </div>
           ) : (
-            <div className="text-xs text-slate-400 bg-slate-900/50 border border-slate-800 rounded-lg px-3 py-2">
-              เฉพาะ Owner หรือ Admin เท่านั้นที่แก้ไขการตั้งค่าส่วนนี้ได้
+            <div className="text-xs text-slate-400 bg-slate-900/50 border border-[var(--border-default)] rounded-lg px-3 py-2">
+              เฉพาะ Owner/Admin แก้ไขได้
             </div>
           )}
         </form>

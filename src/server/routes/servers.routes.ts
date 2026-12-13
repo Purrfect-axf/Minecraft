@@ -30,6 +30,7 @@ export const QUICK_SETTINGS_KEYS = [
   'difficulty',
   'max-players',
   'pvp',
+  'online-mode',
   'allow-flight',
   'white-list',
   'spawn-protection',
@@ -43,6 +44,7 @@ export const QUICK_SETTINGS_DEFAULTS: Record<
   difficulty: 'normal',
   'max-players': '20',
   pvp: 'true',
+  'online-mode': 'false',
   'allow-flight': 'false',
   'white-list': 'false',
   'spawn-protection': '16',
@@ -50,7 +52,7 @@ export const QUICK_SETTINGS_DEFAULTS: Record<
 
 const ALLOWED_DIFFICULTIES = new Set(['peaceful', 'easy', 'normal', 'hard']);
 const ALLOWED_GAMEMODES = new Set(['survival', 'creative', 'adventure', 'spectator']);
-const BOOLEAN_SETTINGS = new Set(['pvp', 'allow-flight', 'white-list']);
+const BOOLEAN_SETTINGS = new Set(['pvp', 'online-mode', 'allow-flight', 'white-list']);
 const INTEGER_SETTINGS = new Set(['max-players', 'spawn-protection']);
 
 function validateQuickSettingsUpdates(
@@ -113,6 +115,7 @@ export function createServersRoutes({
   playerStatsService,
   db,
   maxUploadBytes = 500 * 1024 * 1024,
+  getMaxUploadBytes,
 }: {
   serverPaths: ServerPaths;
   processManager: ProcessManager;
@@ -124,6 +127,7 @@ export function createServersRoutes({
   playerStatsService?: PlayerStatsService;
   db: DashboardDatabase;
   maxUploadBytes?: number;
+  getMaxUploadBytes?: () => number;
 }) {
   const router = new Hono<AppEnv>();
 
@@ -226,11 +230,12 @@ export function createServersRoutes({
           'arrayBuffer' in rawFile &&
           typeof rawFile.arrayBuffer === 'function'
         ) {
-          if (rawFile.size > maxUploadBytes) {
+          const currentMaxUploadBytes = getMaxUploadBytes?.() ?? maxUploadBytes;
+          if (rawFile.size > currentMaxUploadBytes) {
             return c.json(
               {
                 success: false,
-                error: `ไฟล์ใหญ่เกินกำหนด (สูงสุด ${Math.round(maxUploadBytes / (1024 * 1024))} MB)`,
+                error: `ไฟล์ใหญ่เกินกำหนด (สูงสุด ${Math.round(currentMaxUploadBytes / (1024 * 1024))} MB)`,
               },
               413,
             );

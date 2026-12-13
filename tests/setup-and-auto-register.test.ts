@@ -1,4 +1,6 @@
 import { afterEach, describe, expect, test } from 'bun:test';
+import { Database } from 'bun:sqlite';
+import crypto from 'node:crypto';
 import fs from 'node:fs';
 import fsp from 'node:fs/promises';
 import os from 'node:os';
@@ -9,10 +11,15 @@ import {
   createConfig,
   type DashboardConfig,
   isCompiledBinary,
+  loadEnvFile,
   resolveAppRoot,
   saveEnvValues,
 } from '../src/server/config.ts';
-import { SecurityManager } from '../src/server/middleware/auth.ts';
+import {
+  DEFAULT_SESSION_TTL_SECONDS,
+  hashPassword,
+  SecurityManager,
+} from '../src/server/middleware/auth.ts';
 import type { RconConstructorLike } from '../src/server/services/rcon-service.ts';
 import type { WsClientData } from '../src/server/services/ws-hub.ts';
 import { parsePairingCode } from '../src/shared/pairing.ts';
@@ -998,5 +1005,263 @@ describe('First-Run Setup Wizard & Zero-Config Auto-Register', () => {
       },
     );
     expect(rateLimitedRes.status).toBe(429);
+  });
+
+  test('Setup Wizard persists custom ownerUsername, allows login by new username/owner/blank, and prevents duplicate staff username', async () => {
+    const dirs = await createTempEnv();
+    const srv = await startDashboardServer({
+      tempRoot: dirs.tempRoot,
+      allowSetupMode: true,
+      nodeName: 'DefaultNode',
+    });
+
+    const statusRes = await fetch(`${srv.baseUrl}/api/setup/status`);
+    expect(statusRes.status).toBe(200);
+    const statusJson = (await statusRes.json()) as SetupStatus;
+    expect(statusJson.defaultOwnerUsername).toBe('owner');
+
+    // Invalid ownerUsername -> 400
+    const badOwnerRes = await fetch(`${srv.baseUrl}/api/setup/complete`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        password: 'earth-pass-123',
+        ownerUsername: 'a',
+        nodeName: 'EarthPC',
+      }),
+    });
+    expect(badOwnerRes.status).toBe(400);
+
+    // Valid setup with custom ownerUsername + nodeName + password
+    const completeRes = await fetch(`${srv.baseUrl}/api/setup/complete`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        password: 'earth-pass-123',
+        ownerUsername: 'earth',
+        nodeName: 'EarthPC',
+        serversPath: dirs.serversPath,
+        enableRemoteOwner: true,
+      }),
+    });
+    expect(completeRes.status).toBe(200);
+    const completeJson = (await completeRes.json()) as {
+      success: boolean;
+    } & SetupCompleteResponse;
+    expect(completeJson.user).toEqual({ username: 'earth', role: 'owner' });
+    expect(completeJson.nodeName).toBe('EarthPC');
+
+    const setCookie = completeRes.headers.get('set-cookie') || '';
+    expect(setCookie).toContain(`Max-Age=${DEFAULT_SESSION_TTL_SECONDS}`);
+
+    // Saved to .env
+    const envLoaded = loadEnvFile(dirs.envPath, { mutateProcessEnv: false });
+    expect(envLoaded.OWNER_USERNAME).toBe('earth');
+    expect(envLoaded.NODE_NAME).toBe('EarthPC');
+    expect(envLoaded.DASHBOARD_PASSWORD).toBe('earth-pass-123');
+
+    // Login works with 'earth', 'owner', and blank username
+    for (const loginUser of ['earth', 'Earth', 'owner', undefined]) {
+      const loginRes = await fetch(`${srv.baseUrl}/api/auth/login`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(
+          loginUser
+            ? { username: loginUser, password: 'earth-pass-123' }
+            : { password: 'earth-pass-123' },
+        ),
+      });
+      expect(loginRes.status).toBe(200);
+      const loginJson = (await loginRes.json()) as {
+        user: { username: string; role: string };
+      };
+      expect(loginJson.user).toEqual({ username: 'earth', role: 'owner' });
+      expect(loginRes.headers.get('set-cookie') || '').toContain(
+        `Max-Age=${DEFAULT_SESSION_TTL_SECONDS}`,
+      );
+    }
+
+    // Cannot create staff user with same username as ownerUsername (case-insensitive)
+    const ownerCookie = extractSessionCookie(completeRes);
+    const dupStaffRes = await fetch(`${srv.baseUrl}/api/users`, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        Cookie: ownerCookie,
+      },
+      body: JSON.stringify({
+        username: 'Earth',
+        role: 'admin',
+        password: 'staff-pass-1234',
+      }),
+    });
+    expect(dupStaffRes.status).toBe(400);
+  });
+
+  test('Persistent SQLite sessions survive runtime restart, store only token_hash, and revoke on logout, staff disable, or owner password change', async () => {
+    const dirs = await createTempEnv();
+
+    // First boot
+    const srv1 = await startDashboardServer({
+      tempRoot: dirs.tempRoot,
+      password: 'owner-persist-pass',
+      nodeName: 'PersistHost',
+    });
+
+    // Owner session 1 & 2
+    const ownerCookie1 = await loginForCookie(
+      srv1.baseUrl,
+      'owner-persist-pass',
+    );
+    const ownerCookie2 = await loginForCookie(
+      srv1.baseUrl,
+      'owner-persist-pass',
+    );
+    const rawToken1 = ownerCookie1.replace(/^dashboard_session=/, '');
+
+    // Staff user & session
+    const staffUser = srv1.runtime.services.db.createDashboardUser({
+      username: 'modhelper',
+      role: 'moderator',
+      passwordHash: hashPassword('mod-secret-123'),
+      enabled: true,
+    });
+    const staffCookie = await loginForCookie(
+      srv1.baseUrl,
+      'mod-secret-123',
+      'modhelper',
+    );
+
+    // Check SQLite directly: stores SHA-256 hash, NEVER raw token
+    const expectedHash = crypto
+      .createHash('sha256')
+      .update(rawToken1)
+      .digest('hex');
+    const rawDb = new Database(path.join(dirs.dataDir, 'dashboard.sqlite'), {
+      readonly: true,
+    });
+    try {
+      const rows = rawDb
+        .prepare('SELECT token_hash, username, role FROM dashboard_sessions')
+        .all() as Array<{ token_hash: string; username: string; role: string }>;
+      expect(rows.length).toBe(3);
+      expect(rows.some((r) => r.token_hash === expectedHash)).toBe(true);
+      expect(rows.some((r) => r.token_hash === rawToken1)).toBe(false);
+    } finally {
+      rawDb.close();
+    }
+
+    // Stop server 1 (wiping all in-memory sessions)
+    stopFixture(srv1);
+
+    // Second boot on same tempRoot / dataDir
+    const srv2 = await startDashboardServer({
+      tempRoot: dirs.tempRoot,
+      password: 'owner-persist-pass',
+      nodeName: 'PersistHost',
+    });
+
+    // Both owner sessions and staff session still valid after restart
+    for (const cookie of [ownerCookie1, ownerCookie2, staffCookie]) {
+      const sessionRes = await fetch(`${srv2.baseUrl}/api/auth/session`, {
+        headers: { Cookie: cookie },
+      });
+      expect(sessionRes.status).toBe(200);
+    }
+
+    // Logout ownerCookie2 -> immediately rejected and removed from DB
+    const logoutRes = await fetch(`${srv2.baseUrl}/api/auth/logout`, {
+      method: 'POST',
+      headers: { Cookie: ownerCookie2 },
+    });
+    expect(logoutRes.status).toBe(200);
+    expect(
+      (
+        await fetch(`${srv2.baseUrl}/api/auth/session`, {
+          headers: { Cookie: ownerCookie2 },
+        })
+      ).status,
+    ).toBe(401);
+
+    // Create another owner session before password change, then change password with ownerCookie1
+    const ownerCookie3 = await loginForCookie(
+      srv2.baseUrl,
+      'owner-persist-pass',
+    );
+    const pwChangeRes = await fetch(`${srv2.baseUrl}/api/system/password`, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        Cookie: ownerCookie1,
+      },
+      body: JSON.stringify({
+        currentPassword: 'owner-persist-pass',
+        newPassword: 'owner-new-pass-456',
+      }),
+    });
+    expect(pwChangeRes.status).toBe(200);
+
+    // ownerCookie1 remains valid, ownerCookie3 is revoked
+    expect(
+      (
+        await fetch(`${srv2.baseUrl}/api/auth/session`, {
+          headers: { Cookie: ownerCookie1 },
+        })
+      ).status,
+    ).toBe(200);
+    expect(
+      (
+        await fetch(`${srv2.baseUrl}/api/auth/session`, {
+          headers: { Cookie: ownerCookie3 },
+        })
+      ).status,
+    ).toBe(401);
+
+    // Disable staff directly in DB, then restart runtime -> persisted staff session must be rejected
+    srv2.runtime.services.db.updateDashboardUser(staffUser.id, {
+      enabled: false,
+    });
+    stopFixture(srv2);
+
+    const srv3 = await startDashboardServer({
+      tempRoot: dirs.tempRoot,
+      password: 'owner-new-pass-456',
+      nodeName: 'PersistHost',
+    });
+
+    expect(
+      (
+        await fetch(`${srv3.baseUrl}/api/auth/session`, {
+          headers: { Cookie: staffCookie },
+        })
+      ).status,
+    ).toBe(401);
+    expect(
+      (
+        await fetch(`${srv3.baseUrl}/api/auth/session`, {
+          headers: { Cookie: ownerCookie1 },
+        })
+      ).status,
+    ).toBe(200);
+  });
+
+  test('Start-Dashboard-v2.bat uses pure ASCII, CRLF line endings, no BOM, no EnableDelayedExpansion, and no set /p', () => {
+    const batPath = path.resolve(import.meta.dir, '../Start-Dashboard-v2.bat');
+    const buf = fs.readFileSync(batPath);
+    const hasBom =
+      buf.length >= 3 && buf[0] === 0xef && buf[1] === 0xbb && buf[2] === 0xbf;
+    let nonAscii = 0;
+    let loneLf = 0;
+    for (let i = 0; i < buf.length; i++) {
+      if (buf[i] > 0x7f) nonAscii += 1;
+      if (buf[i] === 0x0a && (i === 0 || buf[i - 1] !== 0x0d)) loneLf += 1;
+    }
+    const text = buf.toString('ascii');
+    expect(hasBom).toBe(false);
+    expect(nonAscii).toBe(0);
+    expect(loneLf).toBe(0);
+    expect(text).not.toMatch(/EnableDelayedExpansion/i);
+    expect(text).not.toMatch(/\bset\s+\/p\b/i);
+    expect(text).toContain('if not defined HOST set "HOST=0.0.0.0"');
   });
 });

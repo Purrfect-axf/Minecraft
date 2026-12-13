@@ -89,12 +89,12 @@ export function InventoryContextMenu({
       items.push(
         {
           id: 'inspect',
-          label: 'ดูรายละเอียด (Inspect)',
+          label: 'ดูรายละเอียด',
           icon: <Icons.Eye size={14} />,
         },
         {
           id: 'copy-give',
-          label: 'คัดลอกคำสั่ง /give',
+          label: 'คัดลอก /give',
           icon: <Icons.Copy size={14} />,
         },
       );
@@ -103,24 +103,24 @@ export function InventoryContextMenu({
     items.push(
       {
         id: 'inspect',
-        label: 'ดูรายละเอียด (Inspect)',
+        label: 'ดูรายละเอียด',
         icon: <Icons.Eye size={14} />,
       },
       {
         id: 'edit',
-        label: 'ตั้งชื่อ & Enchant...',
+        label: 'ตั้งชื่อ & Enchant',
         icon: <Icons.Sparkles size={14} />,
       },
       {
         id: 'set-count',
-        label: 'เปลี่ยนจำนวน (1–64)...',
+        label: 'เปลี่ยนจำนวน',
         icon: <Icons.Edit size={14} />,
       },
     );
     if (item.damage && item.damage > 0) {
       items.push({
         id: 'repair',
-        label: `ซ่อมเต็ม (Repair -${item.damage})`,
+        label: `ซ่อมเต็ม (-${item.damage})`,
         icon: <Icons.Wrench size={14} />,
       });
     }
@@ -133,7 +133,7 @@ export function InventoryContextMenu({
     if (clipboard) {
       items.push({
         id: 'paste',
-        label: 'วางทับด้วยไอเทมที่คัดลอก',
+        label: 'วางทับ',
         hint: `${normalizeMcShortId(clipboard.itemId)} x${clipboard.count}`,
         primary: true,
         icon: <Icons.Clipboard size={14} />,
@@ -142,28 +142,28 @@ export function InventoryContextMenu({
     items.push(
       {
         id: 'duplicate',
-        label: 'ทำซ้ำลงช่องว่าง (Duplicate)',
+        label: 'ทำซ้ำลงช่องว่าง',
         icon: <Icons.Layers size={14} />,
       },
       {
         id: 'move',
-        label: 'ย้ายไปช่อง... (Inventory / Ender Chest)',
+        label: 'ย้ายไปช่อง...',
         icon: <Icons.ArrowLeftRight size={14} />,
       },
       {
         id: 'transfer',
-        label: 'ส่งให้ผู้เล่นอื่น (Transfer)...',
+        label: 'ส่งให้ผู้เล่นอื่น...',
         icon: <Icons.Send size={14} />,
       },
       {
         id: 'confiscate',
-        label: 'ยึดเข้าคลังประวัติ (Confiscate)',
+        label: 'ยึดเข้าประวัติ',
         dividerBefore: true,
         icon: <Icons.ShieldAlert size={14} />,
       },
       {
         id: 'delete',
-        label: 'ลบไอเทม (Delete)',
+        label: 'ลบไอเทม',
         danger: true,
         icon: <Icons.Trash size={14} />,
       },
@@ -186,7 +186,7 @@ export function InventoryContextMenu({
   }
 
   const headerNode = item ? (
-    <div className="flex items-center gap-2.5 px-3 py-2 border-b border-slate-800">
+    <div className="flex items-center gap-2.5 px-3 py-2 border-b border-[var(--border-default)]">
       <MinecraftItemIcon
         itemId={item.id}
         size={24}
@@ -203,7 +203,7 @@ export function InventoryContextMenu({
       </div>
     </div>
   ) : (
-    <div className="px-3 py-2 border-b border-slate-800">
+    <div className="px-3 py-2 border-b border-[var(--border-default)]">
       <div className="text-xs font-semibold text-slate-200">ช่องว่าง</div>
       <div className="text-[11px] text-slate-400">{slotLabel}</div>
     </div>
@@ -232,7 +232,7 @@ export function InventoryContextMenu({
                 entry.danger
                   ? 'text-red-300 hover:bg-red-500/15 hover:text-red-200'
                   : entry.primary
-                    ? 'text-sky-200 hover:bg-sky-500/15 hover:text-sky-100'
+                    ? 'text-blue-200 hover:bg-blue-500/15 hover:text-blue-100'
                     : 'text-slate-200 hover:bg-slate-800/80 hover:text-white'
               }`}
             >
@@ -241,7 +241,7 @@ export function InventoryContextMenu({
                   entry.danger
                     ? 'text-red-400'
                     : entry.primary
-                      ? 'text-sky-400'
+                      ? 'text-blue-400'
                       : 'text-slate-400'
                 }
               >
@@ -297,7 +297,7 @@ export function InventoryContextMenu({
     <div
       ref={menuRef}
       style={{ left: clampedLeft, top: clampedTop, width: menuWidth }}
-      className="inv-context-menu rounded-lg border border-slate-700 bg-[#121923] shadow-2xl overflow-hidden"
+      className="inv-context-menu rounded-lg border border-[var(--border-default)] bg-[#121923] shadow-2xl overflow-hidden"
     >
       {headerNode}
       {listNode}

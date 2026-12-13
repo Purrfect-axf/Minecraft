@@ -1,4 +1,4 @@
-import React, { useEffect, useRef, useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import type {
   AuthUser,
   DashboardPermissions,
@@ -10,6 +10,7 @@ import type {
 } from '../../shared/types.ts';
 import { Icons } from '../lib/icons.tsx';
 import type { WsConnectionState } from '../lib/ws-client.ts';
+import type { SystemSettingsSubTab } from './SystemSettingsView.tsx';
 import {
   GpuProgressBar,
   StatusBadge,
@@ -35,6 +36,7 @@ function getRoleBadgeMeta(role: DashboardRole): {
 }
 
 export type DashboardTabId =
+  | 'overview'
   | 'console'
   | 'world'
   | 'players'
@@ -43,15 +45,28 @@ export type DashboardTabId =
   | 'mods'
   | 'settings';
 
-const NAV_TABS: Array<{ id: DashboardTabId; label: string }> = [
-  { id: 'console', label: 'Console' },
-  { id: 'world', label: 'โลก & อัตโนมัติ' },
-  { id: 'players', label: 'ผู้เล่น' },
-  { id: 'files', label: 'จัดการไฟล์' },
-  { id: 'backups', label: 'Backup' },
-  { id: 'mods', label: 'เนื้อหา & ม็อด' },
-  { id: 'settings', label: 'ตั้งค่า' },
-];
+export type WorkspaceView = 'server' | 'system';
+
+const TAB_LABELS: Record<DashboardTabId, string> = {
+  overview: 'ภาพรวม',
+  console: 'Console',
+  players: 'ผู้เล่น',
+  files: 'ไฟล์',
+  world: 'โลก',
+  mods: 'ม็อด',
+  backups: 'Backup',
+  settings: 'ตั้งค่า',
+};
+
+const SYSTEM_LABELS: Record<SystemSettingsSubTab, string> = {
+  nodes: 'เครื่องเพื่อน',
+  general: 'ตั้งค่าระบบ',
+  staff: 'ผู้ช่วย',
+  update: 'อัปเดต',
+  audit: 'ประวัติ',
+};
+
+const SIDEBAR_COLLAPSED_KEY = 'mc_v2_sidebar_collapsed';
 
 export function AppShell({
   servers,
@@ -62,6 +77,9 @@ export function AppShell({
   onReconnectWs,
   notifications,
   activeTab,
+  workspaceView = 'server',
+  activeSystemSubTab = 'general',
+  pendingPairCount = 0,
   currentUser,
   permissions,
   activeNodeId = 'local',
@@ -69,6 +87,8 @@ export function AppShell({
   remoteNodes = [],
   onSelectNode,
   onOpenNodeSettings,
+  onSelectWorkspaceView,
+  onOpenSystemSubTab,
   onSelectServer,
   onSelectTab,
   onOpenCreateWizard,
@@ -85,6 +105,9 @@ export function AppShell({
   onReconnectWs: () => void;
   notifications: NotificationItem[];
   activeTab: DashboardTabId;
+  workspaceView?: WorkspaceView;
+  activeSystemSubTab?: SystemSettingsSubTab;
+  pendingPairCount?: number;
   currentUser?: AuthUser | null;
   permissions?: DashboardPermissions;
   activeNodeId?: string;
@@ -92,6 +115,8 @@ export function AppShell({
   remoteNodes?: RemoteNodeSummary[];
   onSelectNode?: (nodeId: string) => void;
   onOpenNodeSettings?: () => void;
+  onSelectWorkspaceView?: (view: WorkspaceView) => void;
+  onOpenSystemSubTab?: (subTab: SystemSettingsSubTab) => void;
   onSelectServer: (name: string) => void;
   onSelectTab: (tab: DashboardTabId) => void;
   onOpenCreateWizard: () => void;
@@ -103,58 +128,48 @@ export function AppShell({
   const canControlLifecycle = permissions ? permissions.canControlLifecycle : true;
   const canForceKill = permissions ? permissions.canForceKill : true;
   const canManageServers = permissions ? permissions.canManageServers : true;
+  const canManageUsers = permissions ? permissions.canManageUsers : true;
   const isOwner = currentUser?.role === 'owner';
   const roleMeta = getRoleBadgeMeta(currentUser?.role || 'owner');
   const displayUsername = currentUser?.username || 'owner';
+
   const [drawerOpen, setDrawerOpen] = useState(false);
   const [notifOpen, setNotifOpen] = useState(false);
   const [copiedIp, setCopiedIp] = useState(false);
-  const [copiedLan, setCopiedLan] = useState(false);
-
-  const tabsBarRef = useRef<HTMLDivElement | null>(null);
-  const tabBtnRefs = useRef<Record<string, HTMLButtonElement | null>>({});
-
-  useEffect(() => {
-    const updateIndicator = () => {
-      const bar = tabsBarRef.current;
-      const btn = tabBtnRefs.current[activeTab];
-      if (!bar || !btn || bar.clientWidth === 0) return;
-      const x = btn.offsetLeft;
-      const scale = btn.offsetWidth / bar.clientWidth;
-      bar.style.setProperty('--tab-x', `${x}px`);
-      bar.style.setProperty('--tab-scale', String(scale));
-    };
-    const raf = requestAnimationFrame(updateIndicator);
-    const activeBtn = tabBtnRefs.current[activeTab];
-    if (activeBtn && typeof activeBtn.scrollIntoView === 'function') {
-      const reduced =
-        typeof window.matchMedia === 'function' &&
-        window.matchMedia('(prefers-reduced-motion: reduce)').matches;
-      activeBtn.scrollIntoView({
-        behavior: reduced ? 'auto' : 'smooth',
-        inline: 'nearest',
-        block: 'nearest',
-      });
+  const [sidebarCollapsed, setSidebarCollapsed] = useState<boolean>(() => {
+    try {
+      return window.localStorage.getItem(SIDEBAR_COLLAPSED_KEY) === '1';
+    } catch {
+      return false;
     }
-    window.addEventListener('resize', updateIndicator);
-    return () => {
-      cancelAnimationFrame(raf);
-      window.removeEventListener('resize', updateIndicator);
-    };
-  }, [activeTab, servers.length, activeSummary?.playersOnline]);
+  });
+
+  const toggleSidebarCollapsed = () => {
+    setSidebarCollapsed((prev) => {
+      const next = !prev;
+      try {
+        window.localStorage.setItem(SIDEBAR_COLLAPSED_KEY, next ? '1' : '0');
+      } catch {
+        // Ignore storage error
+      }
+      return next;
+    });
+  };
 
   useEffect(() => {
-    if (!drawerOpen) return;
+    if (!drawerOpen && !notifOpen) return;
     const onKey = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') setDrawerOpen(false);
+      if (e.key === 'Escape') {
+        setDrawerOpen(false);
+        setNotifOpen(false);
+      }
     };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
-  }, [drawerOpen]);
+  }, [drawerOpen, notifOpen]);
 
   const cpu = latestSample?.cpu ?? 0;
   const ramPct = latestSample?.ramPercent ?? 0;
-  const diskMount = latestSample?.diskMount || 'Disk';
   const diskFree = latestSample?.diskFreeGb ?? null;
 
   const state = activeSummary?.state ?? 'offline';
@@ -164,12 +179,6 @@ export function AppShell({
 
   const primaryAddress =
     activeSummary?.publicAddress || activeSummary?.ipPort || '';
-  const hasPublicAddress = Boolean(activeSummary?.publicAddress);
-  const showLanAddress = Boolean(
-    hasPublicAddress &&
-      activeSummary?.ipPort &&
-      activeSummary.ipPort !== primaryAddress,
-  );
 
   const copyIp = async () => {
     if (!primaryAddress) return;
@@ -182,32 +191,22 @@ export function AppShell({
     }
   };
 
-  const copyLanIp = async () => {
-    if (!activeSummary?.ipPort) return;
-    try {
-      await navigator.clipboard.writeText(activeSummary.ipPort);
-      setCopiedLan(true);
-      setTimeout(() => setCopiedLan(false), 1800);
-    } catch {
-      // Fallback ignored
-    }
-  };
-
   const wsPill =
     wsState === 'open' ? (
       <span
         className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full border text-xs font-medium whitespace-nowrap"
         style={{
           backgroundColor: 'var(--bg-elevated)',
-          borderColor: 'var(--border-subtle)',
+          borderColor: 'var(--border-default)',
           color: 'var(--text-secondary)',
         }}
+        title="เชื่อมต่อสดแล้ว"
       >
         <span
-          className="w-2 h-2 rounded-full"
+          className="w-2 h-2 rounded-full shrink-0"
           style={{ backgroundColor: 'var(--status-online)' }}
         />
-        <span>เชื่อมต่อสด</span>
+        <span className="hidden sm:inline">เชื่อมต่อแล้ว</span>
       </span>
     ) : wsState === 'reconnecting' ? (
       <span
@@ -219,10 +218,10 @@ export function AppShell({
         }}
       >
         <span
-          className="w-2 h-2 rounded-full animate-pulse"
+          className="w-2 h-2 rounded-full animate-pulse shrink-0"
           style={{ backgroundColor: 'var(--status-starting)' }}
         />
-        <span>กำลังเชื่อมต่อใหม่...</span>
+        <span className="hidden sm:inline">กำลังเชื่อมใหม่...</span>
       </span>
     ) : (
       <button
@@ -236,171 +235,531 @@ export function AppShell({
         }}
       >
         <span
-          className="w-2 h-2 rounded-full"
+          className="w-2 h-2 rounded-full shrink-0"
           style={{ backgroundColor: 'var(--status-crashed)' }}
         />
-        <span>ขาดการเชื่อมต่อ (แตะเพื่อเชื่อมใหม่)</span>
+        <span>หลุด (เชื่อมใหม่)</span>
       </button>
     );
 
-  const sidebarContent = (
-    <div className="flex flex-col h-full">
-      <div className="px-4 py-4 border-b border-slate-800/80 space-y-3">
-        <div className="flex items-center justify-between">
-          <span className="font-semibold tracking-tight text-slate-100">
-            MC Cockpit v2
-          </span>
-          <button
-            type="button"
-            className="btn-icon lg:hidden"
-            onClick={() => setDrawerOpen(false)}
-            aria-label="ปิดรายการเซิร์ฟเวอร์"
+  const navigateServerTab = (tab: DashboardTabId) => {
+    onSelectWorkspaceView?.('server');
+    onSelectTab(tab);
+    setDrawerOpen(false);
+  };
+
+  const navigateSystemTab = (subTab: SystemSettingsSubTab) => {
+    if (onOpenSystemSubTab) {
+      onOpenSystemSubTab(subTab);
+    } else {
+      onSelectWorkspaceView?.('system');
+    }
+    setDrawerOpen(false);
+  };
+
+  const defaultGeneralSubTab: SystemSettingsSubTab = isOwner
+    ? 'general'
+    : currentUser?.role === 'admin'
+      ? 'update'
+      : 'audit';
+
+  const renderSidebar = (isMobileDrawer: boolean) => {
+    const collapsed = isMobileDrawer ? false : sidebarCollapsed;
+
+    const renderNavButton = ({
+      id,
+      label,
+      icon,
+      active,
+      badge,
+      badgeTone = 'blue',
+      disabled = false,
+      onClick,
+    }: {
+      id: string;
+      label: string;
+      icon: React.ReactNode;
+      active: boolean;
+      badge?: number;
+      badgeTone?: 'blue' | 'amber';
+      disabled?: boolean;
+      onClick: () => void;
+    }) => (
+      <button
+        key={id}
+        type="button"
+        disabled={disabled}
+        title={collapsed ? label : undefined}
+        aria-label={label}
+        aria-current={active ? 'page' : undefined}
+        onClick={onClick}
+        className={`sidebar-nav-item ${active ? 'is-active' : ''} ${
+          collapsed ? 'justify-center px-0' : 'justify-between'
+        } ${disabled ? 'opacity-45 cursor-not-allowed' : ''}`}
+      >
+        <span className={`flex items-center gap-2.5 min-w-0 ${collapsed ? 'justify-center' : ''}`}>
+          <span
+            className="shrink-0"
+            style={{ color: active ? 'var(--accent-light)' : 'var(--text-secondary)' }}
           >
-            <Icons.X size={16} />
-          </button>
-        </div>
+            {icon}
+          </span>
+          {!collapsed ? <span className="truncate">{label}</span> : null}
+        </span>
 
-        <div className="space-y-2 text-xs">
-          <div className="flex items-center justify-between text-slate-400">
-            <span>Host CPU / RAM</span>
-            <span className="tabular-nums font-semibold text-slate-200">
-              {cpu.toFixed(0)}% / {ramPct.toFixed(0)}%
-            </span>
-          </div>
-          <GpuProgressBar
-            percent={ramPct}
-            color={ramPct > 85 ? 'var(--status-crashed)' : 'var(--chart-ram)'}
-            label="การใช้งาน RAM เครื่อง"
+        {!collapsed && badge && badge > 0 ? (
+          <span
+            className={`inline-flex items-center justify-center min-w-[20px] h-5 px-1.5 rounded-full text-[11px] font-bold tabular-nums shrink-0 ${
+              badgeTone === 'amber'
+                ? 'bg-amber-500 text-slate-950'
+                : 'bg-[var(--accent-primary)] text-white'
+            }`}
+          >
+            {badge}
+          </span>
+        ) : null}
+
+        {collapsed && badge && badge > 0 ? (
+          <span
+            className={`absolute top-1.5 right-1.5 w-2 h-2 rounded-full ${
+              badgeTone === 'amber' ? 'bg-amber-400' : 'bg-[var(--accent-primary)]'
+            }`}
           />
-          <div className="flex items-center justify-between text-slate-400">
-            <span>พื้นที่ {diskMount}</span>
-            <span className="tabular-nums text-slate-300">
-              {diskFree !== null ? `${diskFree.toFixed(0)} GB ว่าง` : '-'}
-            </span>
-          </div>
-        </div>
-      </div>
+        ) : null}
+      </button>
+    );
 
-      <div className="px-4 py-3 border-b border-slate-800/80 space-y-2">
-        {isOwner && onSelectNode ? (
-          <div className="space-y-1.5">
-            <div className="flex items-center justify-between gap-2">
-              <span className="text-[11px] font-semibold uppercase tracking-wider text-slate-400 flex items-center gap-1.5">
-                <Icons.Globe size={12} className="text-sky-400" />
-                <span>เครื่องที่ควบคุม</span>
+    const groupHeader = (title: string) =>
+      collapsed ? (
+        <div
+          className="my-2 mx-2 border-t"
+          style={{ borderColor: 'var(--border-subtle)' }}
+          aria-hidden="true"
+        />
+      ) : (
+        <div className="px-2.5 pt-3 pb-1 text-[11px] font-semibold uppercase tracking-wider text-[var(--text-muted)]">
+          {title}
+        </div>
+      );
+
+    return (
+      <div className="flex flex-col h-full select-none">
+        {/* Brand + Collapse Toggle */}
+        <div
+          className={`h-14 px-3 flex items-center border-b shrink-0 ${
+            collapsed ? 'justify-center' : 'justify-between gap-2'
+          }`}
+          style={{ borderColor: 'var(--border-default)' }}
+        >
+          {!collapsed ? (
+            <div className="flex items-center gap-2.5 min-w-0">
+              <div
+                className="w-8 h-8 rounded-lg flex items-center justify-center border shrink-0"
+                style={{
+                  backgroundColor: 'var(--accent-soft)',
+                  borderColor: 'var(--accent-soft-border)',
+                  color: 'var(--accent-light)',
+                }}
+              >
+                <Icons.Server size={16} />
+              </div>
+              <span className="font-bold tracking-tight text-sm text-[var(--text-primary)] truncate">
+                MC Cockpit
               </span>
-              {onOpenNodeSettings ? (
+            </div>
+          ) : null}
+
+          {isMobileDrawer ? (
+            <button
+              type="button"
+              className="btn-icon"
+              onClick={() => setDrawerOpen(false)}
+              aria-label="ปิดเมนู"
+            >
+              <Icons.X size={16} />
+            </button>
+          ) : (
+            <button
+              type="button"
+              onClick={toggleSidebarCollapsed}
+              title={collapsed ? 'กางแถบข้าง' : 'พับแถบข้าง'}
+              aria-label={collapsed ? 'กางแถบข้าง' : 'พับแถบข้าง'}
+              className="btn-icon !min-w-[34px] !min-h-[34px]"
+            >
+              <Icons.PanelLeft size={16} />
+            </button>
+          )}
+        </div>
+
+        {/* Server Selector + Node Switcher */}
+        <div
+          className={`p-3 border-b space-y-2 shrink-0 ${collapsed ? 'px-2' : ''}`}
+          style={{ borderColor: 'var(--border-subtle)' }}
+        >
+          {!collapsed ? (
+            <>
+              {isOwner && remoteNodes.length > 0 && onSelectNode ? (
+                <div className="flex items-center gap-1.5">
+                  <Icons.Globe size={13} className="text-[var(--accent-light)] shrink-0" />
+                  <select
+                    aria-label="เลือกเครื่องที่ควบคุม"
+                    value={activeNodeId}
+                    onChange={(e) => {
+                      setDrawerOpen(false);
+                      onSelectNode(e.target.value);
+                    }}
+                    className="input !min-h-[32px] !py-1 !px-2 text-xs flex-1"
+                  >
+                    <option value="local">เครื่องนี้</option>
+                    {remoteNodes.map((n) => (
+                      <option key={n.id} value={n.id} disabled={!n.enabled}>
+                        {n.name}
+                        {!n.enabled
+                          ? ' (ปิด)'
+                          : n.online === false
+                            ? ' (ออฟไลน์)'
+                            : n.online === true
+                              ? ` (${n.serverCount ?? 0})`
+                              : ''}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+              ) : null}
+
+              {servers.length > 0 ? (
+                <div className="space-y-2">
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="text-[11px] font-semibold uppercase tracking-wider text-[var(--text-muted)]">
+                      เซิร์ฟเวอร์ ({servers.length})
+                    </span>
+                    {canManageServers ? (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setDrawerOpen(false);
+                          onOpenCreateWizard();
+                        }}
+                        className="inline-flex items-center gap-1 text-xs font-medium text-[var(--accent-light)] hover:text-[var(--text-primary)] cursor-pointer bg-transparent border-0 p-0"
+                      >
+                        <Icons.Plus size={13} />
+                        <span>สร้างเซิร์ฟ</span>
+                      </button>
+                    ) : null}
+                  </div>
+
+                  {servers.length > 1 ? (
+                    <div className="relative flex items-center gap-2 rounded-lg border px-2.5 py-1.5 bg-[var(--bg-input)] border-[var(--border-default)]">
+                      <StatusDot state={activeSummary?.state ?? 'offline'} />
+                      <select
+                        aria-label="เลือกเซิร์ฟเวอร์"
+                        value={activeServer || ''}
+                        onChange={(e) => {
+                          onSelectServer(e.target.value);
+                          onSelectWorkspaceView?.('server');
+                          setDrawerOpen(false);
+                        }}
+                        className="w-full bg-transparent text-sm font-semibold text-[var(--text-primary)] focus:outline-none cursor-pointer"
+                      >
+                        {servers.map((srv) => (
+                          <option
+                            key={srv.name}
+                            value={srv.name}
+                            style={{ backgroundColor: 'var(--bg-elevated)' }}
+                          >
+                            {srv.name}
+                          </option>
+                        ))}
+                      </select>
+                    </div>
+                  ) : (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        if (activeServer) {
+                          onSelectServer(activeServer);
+                          onSelectWorkspaceView?.('server');
+                        }
+                        setDrawerOpen(false);
+                      }}
+                      className="w-full flex items-center justify-between gap-2 rounded-lg border px-2.5 py-2 bg-[var(--bg-input)] border-[var(--border-default)] text-left hover:border-[var(--border-strong)] cursor-pointer"
+                    >
+                      <div className="flex items-center gap-2 min-w-0">
+                        <StatusDot state={activeSummary?.state ?? 'offline'} />
+                        <span className="text-sm font-semibold text-[var(--text-primary)] truncate">
+                          {activeSummary?.name}
+                        </span>
+                      </div>
+                      {activeSummary?.loader ? (
+                        <span className="text-[11px] text-[var(--text-secondary)] shrink-0">
+                          {activeSummary.loader}
+                        </span>
+                      ) : null}
+                    </button>
+                  )}
+                </div>
+              ) : (
+                canManageServers ? (
+                  <TactileButton
+                    type="button"
+                    className="btn btn-primary btn-sm w-full"
+                    onClick={() => {
+                      setDrawerOpen(false);
+                      onOpenCreateWizard();
+                    }}
+                  >
+                    <Icons.Plus size={14} />
+                    <span>สร้างเซิร์ฟ</span>
+                  </TactileButton>
+                ) : (
+                  <div className="text-xs text-[var(--text-muted)] text-center py-1">
+                    ยังไม่มีเซิร์ฟเวอร์
+                  </div>
+                )
+              )}
+            </>
+          ) : (
+            <div className="flex flex-col items-center gap-2">
+              {activeSummary ? (
                 <button
                   type="button"
-                  onClick={() => {
-                    setDrawerOpen(false);
-                    onOpenNodeSettings();
-                  }}
-                  className="text-[11px] text-sky-400 hover:text-sky-300 cursor-pointer"
+                  onClick={toggleSidebarCollapsed}
+                  title={`${activeSummary.name} (${activeSummary.state})`}
+                  aria-label={`เซิร์ฟเวอร์ ${activeSummary.name}`}
+                  className="w-10 h-10 rounded-lg border flex items-center justify-center bg-[var(--bg-input)] border-[var(--border-default)] hover:border-[var(--border-strong)] cursor-pointer relative"
                 >
-                  จัดการเครื่องลูก
+                  <Icons.Server size={16} className="text-[var(--text-secondary)]" />
+                  <span className="absolute -top-1 -right-1">
+                    <StatusDot state={activeSummary.state} />
+                  </span>
+                </button>
+              ) : null}
+              {canManageServers ? (
+                <button
+                  type="button"
+                  onClick={onOpenCreateWizard}
+                  title="สร้างเซิร์ฟ"
+                  aria-label="สร้างเซิร์ฟ"
+                  className="w-10 h-10 rounded-lg border flex items-center justify-center bg-[var(--accent-soft)] border-[var(--accent-soft-border)] text-[var(--accent-light)] hover:bg-[var(--bg-hover)] cursor-pointer"
+                >
+                  <Icons.Plus size={16} />
                 </button>
               ) : null}
             </div>
-            <select
-              aria-label="เลือกเครื่องที่ควบคุม"
-              value={activeNodeId}
-              onChange={(e) => {
-                setDrawerOpen(false);
-                onSelectNode(e.target.value);
-              }}
-              className="field-input w-full text-xs py-1.5"
+          )}
+        </div>
+
+        {/* Grouped Navigation */}
+        <nav
+          className={`flex-1 overflow-y-auto py-2 space-y-0.5 ${
+            collapsed ? 'px-2' : 'px-2.5'
+          }`}
+          aria-label="เมนูหลัก"
+        >
+          {groupHeader('ภาพรวม')}
+          {renderNavButton({
+            id: 'overview',
+            label: 'ภาพรวม',
+            icon: <Icons.LayoutGrid size={17} />,
+            active: workspaceView === 'server' && activeTab === 'overview',
+            disabled: !activeServer,
+            onClick: () => navigateServerTab('overview'),
+          })}
+
+          {activeServer ? (
+            <>
+              {groupHeader('จัดการเซิร์ฟ')}
+              {renderNavButton({
+                id: 'console',
+                label: 'Console',
+                icon: <Icons.Terminal size={17} />,
+                active: workspaceView === 'server' && activeTab === 'console',
+                onClick: () => navigateServerTab('console'),
+              })}
+              {renderNavButton({
+                id: 'players',
+                label: 'ผู้เล่น',
+                icon: <Icons.Users size={17} />,
+                active: workspaceView === 'server' && activeTab === 'players',
+                badge: activeSummary?.playersOnline || undefined,
+                onClick: () => navigateServerTab('players'),
+              })}
+              {renderNavButton({
+                id: 'files',
+                label: 'ไฟล์',
+                icon: <Icons.Folder size={17} />,
+                active: workspaceView === 'server' && activeTab === 'files',
+                onClick: () => navigateServerTab('files'),
+              })}
+              {renderNavButton({
+                id: 'world',
+                label: 'โลก',
+                icon: <Icons.Globe size={17} />,
+                active: workspaceView === 'server' && activeTab === 'world',
+                onClick: () => navigateServerTab('world'),
+              })}
+              {renderNavButton({
+                id: 'mods',
+                label: 'ม็อด',
+                icon: <Icons.PackageBox size={17} />,
+                active: workspaceView === 'server' && activeTab === 'mods',
+                onClick: () => navigateServerTab('mods'),
+              })}
+
+              {groupHeader('ปฏิบัติการ')}
+              {renderNavButton({
+                id: 'backups',
+                label: 'Backup',
+                icon: <Icons.Archive size={17} />,
+                active: workspaceView === 'server' && activeTab === 'backups',
+                onClick: () => navigateServerTab('backups'),
+              })}
+              {renderNavButton({
+                id: 'settings',
+                label: 'ตั้งค่า',
+                icon: <Icons.SlidersHorizontal size={17} />,
+                active: workspaceView === 'server' && activeTab === 'settings',
+                onClick: () => navigateServerTab('settings'),
+              })}
+            </>
+          ) : null}
+
+          {groupHeader('ระบบ')}
+          {isOwner
+            ? renderNavButton({
+                id: 'sys-nodes',
+                label: 'เครื่องเพื่อน',
+                icon: <Icons.Globe size={17} />,
+                active: workspaceView === 'system' && activeSystemSubTab === 'nodes',
+                badge: pendingPairCount > 0 ? pendingPairCount : undefined,
+                badgeTone: 'amber',
+                onClick: () => navigateSystemTab('nodes'),
+              })
+            : null}
+          {canManageUsers
+            ? renderNavButton({
+                id: 'sys-staff',
+                label: 'ผู้ช่วย',
+                icon: <Icons.UserPlus size={17} />,
+                active: workspaceView === 'system' && activeSystemSubTab === 'staff',
+                onClick: () => navigateSystemTab('staff'),
+              })
+            : null}
+          {renderNavButton({
+            id: 'sys-general',
+            label: 'ตั้งค่าระบบ',
+            icon: <Icons.Settings size={17} />,
+            active:
+              workspaceView === 'system' &&
+              activeSystemSubTab !== 'nodes' &&
+              activeSystemSubTab !== 'staff',
+            onClick: () => navigateSystemTab(defaultGeneralSubTab),
+          })}
+        </nav>
+
+        {/* Footer: Host Summary + User Profile & Logout */}
+        <div
+          className={`border-t p-3 space-y-2.5 shrink-0 ${collapsed ? 'px-2' : ''}`}
+          style={{ borderColor: 'var(--border-default)' }}
+        >
+          {!collapsed ? (
+            <div className="rounded-lg border px-2.5 py-2 space-y-1.5 text-xs bg-[var(--bg-input)] border-[var(--border-subtle)]">
+              <div className="flex items-center justify-between text-[var(--text-secondary)]">
+                <span>CPU / RAM</span>
+                <span className="tabular-nums font-semibold text-[var(--text-primary)]">
+                  {cpu.toFixed(0)}% / {ramPct.toFixed(0)}%
+                </span>
+              </div>
+              <GpuProgressBar
+                percent={ramPct}
+                color={ramPct > 85 ? 'var(--status-crashed)' : 'var(--chart-ram)'}
+                label="RAM เครื่อง"
+              />
+              <div className="flex items-center justify-between text-[11px] text-[var(--text-muted)]">
+                <span>พื้นที่ว่าง</span>
+                <span className="tabular-nums text-[var(--text-secondary)]">
+                  {diskFree !== null ? `${diskFree.toFixed(0)} GB` : '-'}
+                </span>
+              </div>
+            </div>
+          ) : (
+            <div
+              className="flex flex-col items-center gap-1 py-1"
+              title={`CPU ${cpu.toFixed(0)}% • RAM ${ramPct.toFixed(0)}% • ว่าง ${diskFree !== null ? `${diskFree.toFixed(0)} GB` : '-'}`}
             >
-              <option value="local">เครื่องนี้ (Local)</option>
-              {remoteNodes.map((n) => (
-                <option key={n.id} value={n.id} disabled={!n.enabled}>
-                  {n.name}
-                  {!n.enabled
-                    ? ' (ปิดใช้งาน)'
-                    : n.online === false
-                      ? ' (ออฟไลน์)'
-                      : n.online === true
-                        ? ` (${n.serverCount ?? 0} srv)`
-                        : ''}
-                </option>
-              ))}
-            </select>
-          </div>
-        ) : null}
-      </div>
+              <span className="text-[10px] font-semibold tabular-nums text-[var(--text-secondary)]">
+                {ramPct.toFixed(0)}%
+              </span>
+              <div className="w-8">
+                <GpuProgressBar
+                  percent={ramPct}
+                  color={ramPct > 85 ? 'var(--status-crashed)' : 'var(--chart-ram)'}
+                  label="RAM เครื่อง"
+                />
+              </div>
+            </div>
+          )}
 
-      <div className="px-4 py-3 flex items-center justify-between border-b border-slate-800/80">
-        <span className="text-xs font-semibold uppercase tracking-wider text-slate-400">
-          เซิร์ฟเวอร์ ({servers.length})
-        </span>
-        {canManageServers ? (
-          <TactileButton
-            type="button"
-            className="btn btn-primary btn-xs"
-            onClick={() => {
-              setDrawerOpen(false);
-              onOpenCreateWizard();
-            }}
-          >
-            <Icons.Plus size={14} />
-            <span>สร้างเซิร์ฟเวอร์</span>
-          </TactileButton>
-        ) : null}
-      </div>
-
-      <nav className="flex-1 overflow-y-auto p-2.5 space-y-1" aria-label="รายชื่อเซิร์ฟเวอร์">
-        {servers.map((srv) => {
-          const isSelected = srv.name === activeServer;
-          const subtitle =
-            srv.state === 'online'
-              ? `${srv.loader || 'server'} ${srv.gameVersion || ''} • ${srv.playersOnline}/${srv.playersMax}`
-              : `${srv.loader || 'server'} ${srv.gameVersion || ''} • ${
-                  srv.state === 'starting'
-                    ? 'กำลังเปิด'
-                    : srv.state === 'stopping'
-                      ? 'กำลังปิด'
-                      : srv.state === 'backing-up'
-                        ? 'Backup'
-                        : 'ปิดอยู่'
-                }`;
-          return (
+          {!collapsed ? (
+            <div className="flex items-center justify-between gap-2">
+              <span
+                className={`role-badge ${roleMeta.className} truncate`}
+                title={`${displayUsername} · ${roleMeta.label}`}
+              >
+                <Icons.Shield size={11} />
+                <span className="truncate">
+                  {displayUsername} · {roleMeta.label}
+                </span>
+              </span>
+              <button
+                type="button"
+                onClick={onLogout}
+                title="ออกจากระบบ"
+                aria-label="ออกจากระบบ"
+                className="btn-icon !min-w-[34px] !min-h-[34px] shrink-0"
+              >
+                <Icons.Logout size={15} />
+              </button>
+            </div>
+          ) : (
             <button
-              key={srv.name}
               type="button"
-              onClick={() => {
-                onSelectServer(srv.name);
-                setDrawerOpen(false);
-              }}
-              className={`server-card ${isSelected ? 'is-active' : ''}`}
+              onClick={onLogout}
+              title={`ออกจากระบบ (${displayUsername} · ${roleMeta.label})`}
+              aria-label="ออกจากระบบ"
+              className="btn-icon w-full !min-h-[36px]"
             >
-              <div className="flex items-center gap-2.5">
-                <StatusDot state={srv.state} />
-                <span className="font-semibold text-sm truncate">{srv.name}</span>
-              </div>
-              <div className="text-xs text-slate-400 pl-5 mt-0.5 truncate tabular-nums">
-                {subtitle.trim()}
-              </div>
+              <Icons.Logout size={15} />
             </button>
-          );
-        })}
-      </nav>
-    </div>
-  );
+          )}
+        </div>
+      </div>
+    );
+  };
+
+  const breadcrumbSection =
+    workspaceView === 'system'
+      ? `ระบบ / ${SYSTEM_LABELS[activeSystemSubTab] || 'ตั้งค่าระบบ'}`
+      : activeSummary
+        ? `${activeSummary.name} / ${TAB_LABELS[activeTab] || 'ภาพรวม'}`
+        : 'MC Cockpit';
 
   return (
     <div className="min-h-screen flex bg-[var(--bg-canvas)] text-[var(--text-primary)]">
-      {/* Desktop Sidebar */}
+      {/* Desktop Grouped Collapsible Sidebar */}
       <aside
-        className="hidden lg:flex w-[260px] shrink-0 flex-col border-r"
+        className={`hidden lg:flex shrink-0 flex-col border-r sticky top-0 h-screen transition-[width] duration-200 ${
+          sidebarCollapsed ? 'w-[68px]' : 'w-[256px]'
+        }`}
         style={{
           backgroundColor: 'var(--bg-sidebar)',
-          borderColor: 'var(--border-subtle)',
+          borderColor: 'var(--border-default)',
         }}
       >
-        {sidebarContent}
+        {renderSidebar(false)}
       </aside>
 
-      {/* Mobile Drawer */}
+      {/* Mobile Slide-over Drawer */}
       {drawerOpen ? (
         <div
           className="fixed inset-0 z-50 lg:hidden flex"
@@ -410,355 +769,197 @@ export function AppShell({
           style={{ backgroundColor: 'rgba(5, 8, 13, 0.72)' }}
         >
           <aside
-            className="w-72 max-w-[85vw] h-full border-r"
+            className="w-[256px] max-w-[85vw] h-full border-r"
             style={{
               backgroundColor: 'var(--bg-sidebar)',
               borderColor: 'var(--border-default)',
             }}
           >
-            {sidebarContent}
+            {renderSidebar(true)}
           </aside>
         </div>
       ) : null}
 
       {/* Main Column */}
       <div className="flex-1 min-w-0 flex flex-col">
-        {/* Mobile Top Bar */}
-        <div
-          className="lg:hidden flex items-center justify-between gap-2 px-3 py-2.5 border-b"
-          style={{
-            backgroundColor: 'var(--bg-sidebar)',
-            borderColor: 'var(--border-subtle)',
-          }}
-        >
-          <button
-            type="button"
-            onClick={() => setDrawerOpen(true)}
-            className="btn btn-secondary btn-sm"
-          >
-            <Icons.Menu size={16} />
-            <span>เซิร์ฟเวอร์</span>
-          </button>
-
-          <div className="flex items-center gap-1.5">
-            <span
-              className={`role-badge ${roleMeta.className} text-[11px]`}
-              title={`เข้าสู่ระบบในชื่อ ${displayUsername}`}
+        {/* Compact Sticky Top Bar */}
+        <header className="topbar px-3 sm:px-5 py-2 flex flex-wrap items-center justify-between gap-2.5">
+          {/* Left: Drawer btn + Breadcrumbs + Status + Version + Copy IP */}
+          <div className="flex flex-wrap items-center gap-2 min-w-0">
+            <button
+              type="button"
+              onClick={() => setDrawerOpen(true)}
+              className="btn-icon lg:hidden !min-w-[36px] !min-h-[36px]"
+              aria-label="เปิดเมนู"
             >
-              {displayUsername} · {roleMeta.label}
+              <Icons.Menu size={17} />
+            </button>
+
+            <span className="text-sm font-semibold text-[var(--text-primary)] truncate max-w-[180px] sm:max-w-[260px]">
+              {breadcrumbSection}
             </span>
-            {wsPill}
-            <button
-              type="button"
-              onClick={() => setNotifOpen((v) => !v)}
-              className="btn-icon relative"
-              aria-label="การแจ้งเตือน"
-            >
-              <Icons.Bell size={16} />
-              {notifications.length > 0 ? (
-                <span className="absolute top-1.5 right-1.5 w-2 h-2 rounded-full bg-blue-500" />
-              ) : null}
-            </button>
-            <button
-              type="button"
-              onClick={onLogout}
-              className="btn-icon"
-              aria-label="ออกจากระบบ"
-            >
-              <Icons.Logout size={16} />
-            </button>
-          </div>
-        </div>
 
-        {/* Active Server Header */}
-        <header
-          className="border-b px-4 lg:px-6 pt-4 pb-0"
-          style={{
-            backgroundColor: 'var(--bg-surface)',
-            borderColor: 'var(--border-subtle)',
-          }}
-        >
-          {activeSummary ? (
-            <div className="space-y-3">
-              <div className="flex flex-wrap items-center justify-between gap-3">
-                <div className="flex flex-wrap items-center gap-2.5 min-w-0">
-                  <StatusBadge state={state} />
-                  <h1 className="text-lg lg:text-xl font-bold truncate m-0">
-                    {activeSummary.name}
-                  </h1>
-                  {activeSummary.loader ? (
-                    <span
-                      className="text-xs px-2 py-0.5 rounded-md border font-medium"
-                      style={{
-                        backgroundColor: 'var(--bg-elevated)',
-                        borderColor: 'var(--border-subtle)',
-                        color: 'var(--text-secondary)',
-                      }}
-                    >
-                      {activeSummary.loader}{' '}
-                      {activeSummary.gameVersion || ''}
-                    </span>
-                  ) : null}
-                </div>
-
-                {/* Desktop User Role Badge, WS Pill, Notifications & Logout */}
-                <div className="hidden lg:flex items-center gap-2 relative">
+            {workspaceView === 'server' && activeSummary ? (
+              <>
+                <StatusBadge state={state} compact />
+                {activeSummary.loader || activeSummary.gameVersion ? (
                   <span
-                    className={`role-badge ${roleMeta.className}`}
-                    title={`ผู้ใช้: ${displayUsername} (${roleMeta.label})`}
+                    className="hidden md:inline-flex text-xs px-2 py-0.5 rounded-md border font-medium"
+                    style={{
+                      backgroundColor: 'var(--bg-elevated)',
+                      borderColor: 'var(--border-default)',
+                      color: 'var(--text-secondary)',
+                    }}
                   >
-                    <Icons.Shield size={12} />
-                    <span>{displayUsername}</span>
-                    <span className="opacity-70">·</span>
-                    <span>{roleMeta.label}</span>
+                    {[activeSummary.loader, activeSummary.gameVersion]
+                      .filter(Boolean)
+                      .join(' ')}
                   </span>
-                  {wsPill}
+                ) : null}
+                {primaryAddress ? (
                   <button
                     type="button"
-                    onClick={() => setNotifOpen((v) => !v)}
-                    className="btn-icon relative"
-                    aria-label="การแจ้งเตือน"
-                  >
-                    <Icons.Bell size={16} />
-                    {notifications.length > 0 ? (
-                      <span className="absolute top-1.5 right-1.5 w-2 h-2 rounded-full bg-blue-500" />
-                    ) : null}
-                  </button>
-                  <TactileButton
-                    type="button"
-                    className="btn btn-secondary btn-sm"
-                    onClick={onLogout}
-                  >
-                    <Icons.Logout size={15} />
-                    <span>ออก</span>
-                  </TactileButton>
-                </div>
-              </div>
-
-              {/* Notifications Popover */}
-              {notifOpen ? (
-                <div
-                  className="rounded-lg border p-3 max-h-60 overflow-y-auto space-y-2"
-                  style={{
-                    backgroundColor: 'var(--bg-elevated)',
-                    borderColor: 'var(--border-default)',
-                  }}
-                >
-                  <div className="flex items-center justify-between">
-                    <span className="text-xs font-semibold text-slate-200">
-                      การแจ้งเตือนล่าสุด ({notifications.length})
-                    </span>
-                    <button
-                      type="button"
-                      className="text-xs text-slate-400 hover:text-slate-200 cursor-pointer"
-                      onClick={() => setNotifOpen(false)}
-                    >
-                      ปิด
-                    </button>
-                  </div>
-                  {notifications.length === 0 ? (
-                    <p className="text-xs text-slate-400 m-0">ยังไม่มีการแจ้งเตือน</p>
-                  ) : (
-                    notifications.slice(0, 10).map((n) => (
-                      <div
-                        key={n.id}
-                        className="text-xs border-t border-slate-700/60 pt-2"
-                      >
-                        <div className="font-semibold text-slate-200">{n.title}</div>
-                        <div className="text-slate-400">{n.message}</div>
-                      </div>
-                    ))
-                  )}
-                </div>
-              ) : null}
-
-              {/* Connection Info & Power Row */}
-              <div className="flex flex-wrap items-center justify-between gap-3">
-                <div className="flex flex-wrap items-center gap-2.5 text-sm">
-                  {hasPublicAddress ? (
-                    <span className="inline-flex items-center px-2 py-0.5 rounded-full border border-emerald-500/40 bg-emerald-500/15 text-emerald-300 text-[11px] font-semibold">
-                      {/^26\.\d+\.\d+\.\d+(:\d+)?$/.test(
-                        activeSummary.publicAddress || '',
-                      )
-                        ? 'Radmin VPN'
-                        : 'Public'}
-                    </span>
-                  ) : null}
-                  <span
-                    className={`mono text-xs sm:text-sm ${
-                      hasPublicAddress
-                        ? 'font-semibold text-emerald-200'
-                        : 'text-slate-300'
-                    }`}
-                  >
-                    {primaryAddress}
-                  </span>
-                  <TactileButton
-                    type="button"
                     onClick={copyIp}
-                    className={`btn btn-secondary btn-sm btn-copy-ip ${
+                    title={`คลิกเพื่อคัดลอก ${primaryAddress}`}
+                    className={`btn btn-xs btn-secondary btn-copy-ip mono ${
                       copiedIp ? 'is-copied' : ''
                     }`}
                   >
-                    {copiedIp ? <Icons.Check size={14} /> : <Icons.Copy size={14} />}
-                    <span>{copiedIp ? 'คัดลอกแล้ว' : 'คัดลอก IP'}</span>
-                  </TactileButton>
-                  {showLanAddress ? (
-                    <button
-                      type="button"
-                      onClick={copyLanIp}
-                      title="คลิกเพื่อคัดลอก LAN IP"
-                      className="inline-flex items-center gap-1 px-2 py-0.5 rounded border border-slate-700/80 bg-[#0d1218] text-[11px] text-slate-400 hover:text-slate-200 hover:border-slate-500 mono cursor-pointer"
-                    >
-                      <span>LAN: {activeSummary.ipPort}</span>
-                      {copiedLan ? (
-                        <Icons.Check size={11} className="text-emerald-400" />
-                      ) : (
-                        <Icons.Copy size={11} />
-                      )}
-                    </button>
-                  ) : null}
-                  <span className="text-xs text-slate-400 tabular-nums">
-                    ผู้เล่น: <strong className="text-slate-200">{activeSummary.playersOnline}/{activeSummary.playersMax}</strong>
-                  </span>
-                </div>
+                    {copiedIp ? <Icons.Check size={12} /> : <Icons.Copy size={12} />}
+                    <span className="max-w-[140px] truncate">{primaryAddress}</span>
+                  </button>
+                ) : null}
+              </>
+            ) : null}
+          </div>
 
-                <div className="flex flex-wrap items-center gap-2">
+          {/* Right: Power Actions (single source) + WS Pill + Notifications */}
+          <div className="flex flex-wrap items-center gap-1.5 sm:gap-2">
+            {workspaceView === 'server' && activeSummary ? (
+              <div className="flex items-center gap-1.5">
+                {isOfflineOrCrashed ? (
                   <TactileButton
                     type="button"
                     className="btn btn-success btn-sm btn-power"
                     pending={powerPending === 'start'}
                     pendingText="กำลังเปิด..."
-                    disabled={!canControlLifecycle || !isOfflineOrCrashed || Boolean(powerPending)}
-                    title={!canControlLifecycle ? 'บัญชีระดับ Viewer ดูสถานะได้อย่างเดียว' : undefined}
+                    disabled={!canControlLifecycle || Boolean(powerPending)}
+                    title={!canControlLifecycle ? 'สิทธิ์ Viewer ดูได้อย่างเดียว' : undefined}
                     onClick={() => onPowerAction('start')}
                   >
-                    <Icons.Play size={14} />
-                    <span>Start</span>
-                  </TactileButton>
-
-                  <TactileButton
-                    type="button"
-                    className="btn btn-warning btn-sm btn-power"
-                    pending={powerPending === 'restart'}
-                    pendingText="รีสตาร์ท..."
-                    disabled={!canControlLifecycle || !isOnlineOrStarting || Boolean(powerPending)}
-                    title={!canControlLifecycle ? 'บัญชีระดับ Viewer ดูสถานะได้อย่างเดียว' : undefined}
-                    onClick={() => onPowerAction('restart')}
-                  >
-                    <Icons.RotateCw size={14} />
-                    <span>Restart</span>
-                  </TactileButton>
-
-                  <TactileButton
-                    type="button"
-                    className="btn btn-danger-outline btn-sm btn-power"
-                    pending={powerPending === 'stop'}
-                    pendingText="กำลังปิด..."
-                    disabled={!canControlLifecycle || !isOnlineOrStarting || Boolean(powerPending)}
-                    title={!canControlLifecycle ? 'บัญชีระดับ Viewer ดูสถานะได้อย่างเดียว' : undefined}
-                    onClick={() => onPowerAction('stop')}
-                  >
-                    <Icons.Square size={14} />
-                    <span>Stop</span>
-                  </TactileButton>
-
-                  {canForceKill ? (
-                    <TactileButton
-                      type="button"
-                      className={`btn btn-danger btn-sm btn-power ${
-                        isOfflineOrCrashed ? 'hidden sm:inline-flex' : ''
-                      }`}
-                      pending={powerPending === 'force-kill'}
-                      pendingText="Force Kill..."
-                      disabled={(!isOnlineOrStarting && !isStopping) || Boolean(powerPending)}
-                      onClick={() => onPowerAction('force-kill')}
-                    >
-                      <Icons.Zap size={14} />
-                      <span>Force Kill</span>
-                    </TactileButton>
-                  ) : null}
-                </div>
-              </div>
-
-              {/* 7 Main Nav Tabs with GPU Indicator */}
-              <div ref={tabsBarRef} className="tabs-bar" role="tablist">
-                {NAV_TABS.map((t) => {
-                  const isActive = t.id === activeTab;
-                  const countBadge =
-                    t.id === 'players' && activeSummary.playersOnline > 0
-                      ? ` (${activeSummary.playersOnline})`
-                      : '';
-                  return (
-                    <button
-                      key={t.id}
-                      ref={(el) => {
-                        tabBtnRefs.current[t.id] = el;
-                      }}
-                      type="button"
-                      role="tab"
-                      aria-selected={isActive}
-                      onClick={() => onSelectTab(t.id)}
-                      className={`nav-tab ${isActive ? 'is-active' : ''}`}
-                    >
-                      {t.id === 'world' ? <Icons.Globe size={14} /> : null}
-                      <span>{t.label}{countBadge}</span>
-                    </button>
-                  );
-                })}
-                <div className="tabs-indicator" aria-hidden="true" />
-              </div>
-            </div>
-          ) : (
-            <div className="py-4 flex items-center justify-between gap-3">
-              <div>
-                <h1 className="text-lg font-bold m-0">
-                  {activeNodeId !== 'local'
-                    ? `ยังไม่มีเซิร์ฟเวอร์ในเครื่องลูก "${activeRemoteNode?.name || activeNodeId}"`
-                    : 'ยังไม่มีเซิร์ฟเวอร์ในระบบ'}
-                </h1>
-                <p className="text-xs text-slate-400 m-0">
-                  {activeNodeId !== 'local'
-                    ? 'หากเครื่องลูกยังไม่ตอบสนอง ลองตรวจสอบสถานะหรือสลับกลับเครื่องนี้ได้ทันที'
-                    : 'เริ่มต้นสร้างเซิร์ฟเวอร์แรกของคุณได้ทันที'}
-                </p>
-              </div>
-              <div className="flex items-center gap-2">
-                {canManageServers ? (
-                  <TactileButton
-                    type="button"
-                    className="btn btn-primary btn-sm"
-                    onClick={onOpenCreateWizard}
-                  >
-                    <Icons.Plus size={14} />
-                    <span>สร้างเซิร์ฟเวอร์แรก</span>
+                    <Icons.Play size={13} />
+                    <span>เปิดเซิร์ฟ</span>
                   </TactileButton>
                 ) : null}
-                <div className="hidden lg:flex items-center gap-2">
-                  <span className={`role-badge ${roleMeta.className}`}>
-                    {displayUsername} · {roleMeta.label}
-                  </span>
-                  {wsPill}
+
+                {isOnlineOrStarting ? (
+                  <>
+                    <TactileButton
+                      type="button"
+                      className="btn btn-warning btn-sm btn-power"
+                      pending={powerPending === 'restart'}
+                      pendingText="กำลังรีสตาร์ต..."
+                      disabled={!canControlLifecycle || Boolean(powerPending)}
+                      title={!canControlLifecycle ? 'สิทธิ์ Viewer ดูได้อย่างเดียว' : undefined}
+                      onClick={() => onPowerAction('restart')}
+                    >
+                      <Icons.RotateCw size={13} />
+                      <span>รีสตาร์ต</span>
+                    </TactileButton>
+                    <TactileButton
+                      type="button"
+                      className="btn btn-danger-outline btn-sm btn-power"
+                      pending={powerPending === 'stop'}
+                      pendingText="กำลังปิด..."
+                      disabled={!canControlLifecycle || Boolean(powerPending)}
+                      title={!canControlLifecycle ? 'สิทธิ์ Viewer ดูได้อย่างเดียว' : undefined}
+                      onClick={() => onPowerAction('stop')}
+                    >
+                      <Icons.Square size={13} />
+                      <span>ปิดเซิร์ฟ</span>
+                    </TactileButton>
+                  </>
+                ) : null}
+
+                {canForceKill && isStopping ? (
                   <TactileButton
                     type="button"
-                    className="btn btn-secondary btn-sm"
-                    onClick={onLogout}
+                    className="btn btn-danger btn-sm btn-power"
+                    pending={powerPending === 'force-kill'}
+                    pendingText="กำลังบังคับปิด..."
+                    disabled={Boolean(powerPending)}
+                    onClick={() => onPowerAction('force-kill')}
                   >
-                    <Icons.Logout size={14} />
-                    <span>ออก</span>
+                    <Icons.Zap size={13} />
+                    <span>บังคับปิด</span>
                   </TactileButton>
-                </div>
+                ) : null}
               </div>
-            </div>
-          )}
+            ) : null}
+
+            {wsPill}
+
+            <button
+              type="button"
+              onClick={() => setNotifOpen((v) => !v)}
+              className="btn-icon relative !min-w-[36px] !min-h-[36px]"
+              aria-label="การแจ้งเตือน"
+              aria-expanded={notifOpen}
+            >
+              <Icons.Bell size={16} />
+              {notifications.length > 0 ? (
+                <span className="absolute top-1.5 right-1.5 w-2 h-2 rounded-full bg-[var(--accent-primary)]" />
+              ) : null}
+            </button>
+          </div>
         </header>
 
+        {/* Fixed Notifications Popover (never clipped by overflow) */}
+        {notifOpen ? (
+          <div
+            className="fixed top-14 right-4 z-50 w-80 max-w-[calc(100vw-2rem)] rounded-xl border p-3.5 max-h-80 overflow-y-auto space-y-2 shadow-2xl"
+            style={{
+              backgroundColor: 'var(--bg-elevated)',
+              borderColor: 'var(--border-strong)',
+            }}
+            role="dialog"
+            aria-label="การแจ้งเตือน"
+          >
+            <div className="flex items-center justify-between">
+              <span className="text-xs font-semibold text-[var(--text-primary)]">
+                การแจ้งเตือน ({notifications.length})
+              </span>
+              <button
+                type="button"
+                className="text-xs text-[var(--text-secondary)] hover:text-[var(--text-primary)] cursor-pointer bg-transparent border-0"
+                onClick={() => setNotifOpen(false)}
+              >
+                ปิด
+              </button>
+            </div>
+            {notifications.length === 0 ? (
+              <p className="text-xs text-[var(--text-secondary)] m-0">ยังไม่มีการแจ้งเตือน</p>
+            ) : (
+              notifications.slice(0, 12).map((n) => (
+                <div
+                  key={n.id}
+                  className="text-xs border-t pt-2 space-y-0.5"
+                  style={{ borderColor: 'var(--border-subtle)' }}
+                >
+                  <div className="font-semibold text-[var(--text-primary)]">{n.title}</div>
+                  <div className="text-[var(--text-secondary)]">{n.message}</div>
+                </div>
+              ))
+            )}
+          </div>
+        ) : null}
+
         {activeNodeId !== 'local' ? (
-          <div className="bg-amber-950/50 border-b border-amber-500/40 px-4 py-2 flex flex-wrap items-center justify-between gap-2 text-xs text-amber-100">
+          <div className="bg-amber-950/45 border-b border-amber-500/40 px-4 py-2 flex flex-wrap items-center justify-between gap-2 text-xs text-amber-100">
             <div className="flex items-center gap-2 min-w-0">
               <Icons.Globe size={15} className="text-amber-300 shrink-0" />
               <span className="truncate">
-                กำลังควบคุมระยะไกล (Remote):{' '}
+                กำลังควบคุม:{' '}
                 <strong className="text-amber-200">
                   {activeRemoteNode?.name || activeNodeId}
                 </strong>
@@ -776,7 +977,7 @@ export function AppShell({
                   onClick={onOpenNodeSettings}
                   className="btn btn-xs btn-secondary"
                 >
-                  <span>จัดการเครื่องลูก</span>
+                  <span>จัดการ</span>
                 </button>
               ) : null}
               {onSelectNode ? (
@@ -786,7 +987,7 @@ export function AppShell({
                   className="btn btn-xs btn-warning"
                 >
                   <Icons.ArrowLeftRight size={13} />
-                  <span>กลับเครื่องนี้ (Local)</span>
+                  <span>กลับเครื่องนี้</span>
                 </button>
               ) : null}
             </div>

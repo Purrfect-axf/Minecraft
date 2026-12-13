@@ -47,6 +47,8 @@ export function startDashboardServer(): void {
 
   let server: Server<WsClientData> | null = null;
   const runtime = createDashboardRuntime(config, {
+    discoveryEnabled: config.discoveryEnabled,
+    discoveryPort: config.discoveryPort,
     onRequestRestart: () => {
       if (config.compiledBinary) {
         console.log('Update complete. Relaunching standalone executable...');
@@ -107,6 +109,13 @@ export function startDashboardServer(): void {
     },
     websocket: runtime.websocket,
   });
+
+  if (server.port) {
+    runtime.setListeningPort(server.port);
+    if (config.discoveryEnabled) {
+      runtime.services.discoveryService.sendBeaconNow();
+    }
+  }
 
   if (config.compiledBinary && server.port) {
     openBrowserOnce(server.port);

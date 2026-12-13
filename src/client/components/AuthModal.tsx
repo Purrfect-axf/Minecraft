@@ -96,7 +96,7 @@ export function AuthModal({
               MC Server Cockpit v2
             </h1>
             <p className="text-xs text-slate-400 m-0">
-              กรอกรหัสผ่าน Dashboard เพื่อเข้าควบคุมเซิร์ฟเวอร์
+              เข้าสู่ระบบจัดการเซิร์ฟเวอร์
             </p>
           </div>
         </div>
@@ -107,7 +107,7 @@ export function AuthModal({
               htmlFor="auth-username-input"
               className="block text-xs font-medium text-slate-300 mb-1.5"
             >
-              ชื่อผู้ใช้ (เว้นว่างสำหรับ Owner)
+              ชื่อผู้ใช้ (เว้นว่างได้)
             </label>
             <input
               id="auth-username-input"
@@ -115,7 +115,7 @@ export function AuthModal({
               className="input"
               value={username}
               onChange={(e) => setUsername(e.target.value)}
-              placeholder="owner หรือชื่อผู้ใช้ทีมงาน"
+              placeholder="owner หรือชื่อผู้ใช้"
               autoComplete="username"
               disabled={lockSeconds > 0}
             />
@@ -126,7 +126,7 @@ export function AuthModal({
               htmlFor="auth-password-input"
               className="block text-xs font-medium text-slate-300 mb-1.5"
             >
-              รหัสผ่าน Dashboard
+              รหัสผ่าน
             </label>
             <div className="relative flex items-center">
               <input
@@ -135,7 +135,7 @@ export function AuthModal({
                 className="input pr-11"
                 value={password}
                 onChange={(e) => setPassword(e.target.value)}
-                placeholder="กรอกรหัสผ่านจาก .env"
+                placeholder="กรอกรหัสผ่าน"
                 autoComplete="current-password"
                 autoFocus
                 disabled={lockSeconds > 0}

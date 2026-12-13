@@ -33,8 +33,8 @@ export class TelemetryService {
   private readonly wsHub?: WsHub;
   private readonly si: SystemInfoProvider;
   private readonly publicHost: string;
-  private readonly maxUploadMb: number;
-  private readonly discordWebhookConfigured: boolean;
+  private maxUploadMb: number;
+  private discordWebhookConfigured: boolean;
   private readonly isBackupInProgressFn?: (name: string) => boolean;
   private readonly getRadminIpFn: () => string | null;
 
@@ -112,6 +112,16 @@ export class TelemetryService {
     if (this.samplerTimer) {
       clearInterval(this.samplerTimer);
       this.samplerTimer = null;
+    }
+  }
+
+  setDiscordWebhookConfigured(configured: boolean): void {
+    this.discordWebhookConfigured = Boolean(configured);
+  }
+
+  setMaxUploadMb(mb: number): void {
+    if (Number.isFinite(mb) && mb > 0) {
+      this.maxUploadMb = mb;
     }
   }
 

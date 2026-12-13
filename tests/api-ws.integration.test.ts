@@ -460,6 +460,20 @@ describe('HTTP API + Native WebSocket integration (isolated temp workspace)', ()
     ).toBe(true);
 
     // Quick settings allowlist validation
+    const getQuickBefore = await fetch(
+      `${f.baseUrl}/api/servers/quick-settings/get`,
+      {
+        method: 'POST',
+        headers: { ...headers, 'Content-Type': 'application/json' },
+        body: JSON.stringify({ serverName: 'Survival' }),
+      },
+    );
+    expect(getQuickBefore.status).toBe(200);
+    const getQuickBeforeJson = (await getQuickBefore.json()) as {
+      settings: Record<string, string>;
+    };
+    expect(getQuickBeforeJson.settings['online-mode']).toBe('false');
+
     const badQuick = await fetch(`${f.baseUrl}/api/servers/quick-settings/set`, {
       method: 'POST',
       headers: { ...headers, 'Content-Type': 'application/json' },
@@ -470,15 +484,71 @@ describe('HTTP API + Native WebSocket integration (isolated temp workspace)', ()
     });
     expect(badQuick.status).toBe(400);
 
+    const badOnlineMode = await fetch(
+      `${f.baseUrl}/api/servers/quick-settings/set`,
+      {
+        method: 'POST',
+        headers: { ...headers, 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          serverName: 'Survival',
+          settings: { 'online-mode': 'maybe' },
+        }),
+      },
+    );
+    expect(badOnlineMode.status).toBe(400);
+
+    const rconCountBeforeOnlineMode = f.rconCommands.length;
     const goodQuick = await fetch(`${f.baseUrl}/api/servers/quick-settings/set`, {
       method: 'POST',
       headers: { ...headers, 'Content-Type': 'application/json' },
       body: JSON.stringify({
         serverName: 'Survival',
-        settings: { difficulty: 'hard', gamemode: 'survival' },
+        settings: {
+          difficulty: 'hard',
+          gamemode: 'survival',
+          'online-mode': 'true',
+        },
       }),
     });
     expect(goodQuick.status).toBe(200);
+
+    const getQuickAfterTrue = await fetch(
+      `${f.baseUrl}/api/servers/quick-settings/get`,
+      {
+        method: 'POST',
+        headers: { ...headers, 'Content-Type': 'application/json' },
+        body: JSON.stringify({ serverName: 'Survival' }),
+      },
+    );
+    expect(getQuickAfterTrue.status).toBe(200);
+    const getQuickAfterTrueJson = (await getQuickAfterTrue.json()) as {
+      settings: Record<string, string>;
+    };
+    expect(getQuickAfterTrueJson.settings['online-mode']).toBe('true');
+    // online-mode requires restart; no online-mode RCON command should be sent
+    expect(
+      f.rconCommands
+        .slice(rconCountBeforeOnlineMode)
+        .some((cmd) => cmd.includes('online-mode')),
+    ).toBe(false);
+
+    const setOnlineFalse = await fetch(
+      `${f.baseUrl}/api/servers/quick-settings/set`,
+      {
+        method: 'POST',
+        headers: { ...headers, 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          serverName: 'Survival',
+          settings: { 'online-mode': 'false' },
+        }),
+      },
+    );
+    expect(setOnlineFalse.status).toBe(200);
+    const propsText = await fsp.readFile(
+      path.join(f.serversPath, 'Survival', 'server.properties'),
+      'utf8',
+    );
+    expect(propsText).toContain('online-mode=false');
 
     // Players overview & gamemode action
     const playersRes = await fetch(`${f.baseUrl}/api/servers/Survival/players`, {

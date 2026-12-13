@@ -108,19 +108,19 @@ export function LiveChatView({
       <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-slate-400">
         <div className="flex items-center gap-2">
           <Icons.MessageSquare size={14} className="text-blue-400" />
-          <span>บันทึกแชตและเหตุการณ์ในเกมล่าสุด ({messages.length}/300 ข้อความ)</span>
+          <span>แชต &amp; เหตุการณ์ ({messages.length}/300)</span>
         </div>
         {!isOnline ? (
-          <span className="px-2 py-0.5 rounded-full border border-slate-700 bg-slate-800/80 text-slate-300">
-            เซิร์ฟเวอร์ออฟไลน์ (อ่านย้อนหลังได้)
+          <span className="px-2 py-0.5 rounded-full border border-[var(--border-default)] bg-slate-800/80 text-slate-300">
+            ออฟไลน์
           </span>
         ) : !canSendChat ? (
-          <span className="px-2 py-0.5 rounded-full border border-slate-700 bg-slate-800/80 text-slate-300">
-            Viewer: ดูแชตได้อย่างเดียว
+          <span className="px-2 py-0.5 rounded-full border border-[var(--border-default)] bg-slate-800/80 text-slate-300">
+            Viewer (อ่านอย่างเดียว)
           </span>
         ) : (
           <span className="px-2 py-0.5 rounded-full border border-emerald-500/35 bg-emerald-500/15 text-emerald-300">
-            พร้อมส่งข้อความเข้าเกม
+            พร้อมส่ง
           </span>
         )}
       </div>
@@ -148,10 +148,7 @@ export function LiveChatView({
             <div className="py-12 text-center space-y-2">
               <Icons.MessageSquare size={26} className="mx-auto text-slate-500" />
               <p className="text-sm font-medium text-slate-300 m-0">
-                ยังไม่มีข้อความแชตหรือเหตุการณ์ผู้เล่น
-              </p>
-              <p className="text-xs text-slate-500 m-0">
-                ข้อความแชต การเข้า-ออกเกม และ Advancement จะแสดงที่นี่แบบเรียลไทม์
+                ยังไม่มีข้อความแชต
               </p>
             </div>
           ) : (
@@ -219,7 +216,7 @@ export function LiveChatView({
                     ? 'bg-amber-500/10 border-amber-500/30 text-amber-300'
                     : item.kind === 'death'
                       ? 'bg-red-500/10 border-red-500/30 text-red-300'
-                      : 'bg-slate-800/70 border-slate-700 text-slate-300';
+                      : 'bg-slate-800/70 border-[var(--border-default)] text-slate-300';
 
               return (
                 <div key={item.id} className="flex justify-center py-0.5">
@@ -267,10 +264,10 @@ export function LiveChatView({
             onChange={(e) => setChatInput(e.target.value)}
             placeholder={
               !canSendChat
-                ? 'บัญชีระดับ Viewer ไม่สามารถส่งข้อความแชตได้'
+                ? 'สิทธิ์ Viewer ส่งแชตไม่ได้'
                 : !isOnline
-                  ? 'ต้องเปิดเซิร์ฟเวอร์ก่อนจึงจะส่งแชตได้...'
-                  : 'ส่งข้อความถึงผู้เล่นในเกม (แสดงเป็น [Web:ชื่อผู้ใช้])...'
+                  ? 'เปิดเซิร์ฟก่อนส่งแชต...'
+                  : 'ส่งแชตเข้าเกม...'
             }
             aria-label="ข้อความแชตเข้าเกม"
           />

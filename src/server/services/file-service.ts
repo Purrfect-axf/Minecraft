@@ -36,7 +36,7 @@ export function isValidPngHeader(buffer: Uint8Array): boolean {
 
 export class FileService {
   private readonly serverPaths: ServerPaths;
-  private readonly maxUploadBytes: number;
+  private maxUploadBytes: number;
 
   constructor({
     serverPaths,
@@ -47,6 +47,12 @@ export class FileService {
   }) {
     this.serverPaths = serverPaths;
     this.maxUploadBytes = maxUploadBytes;
+  }
+
+  setMaxUploadBytes(bytes: number): void {
+    if (Number.isFinite(bytes) && bytes > 0) {
+      this.maxUploadBytes = bytes;
+    }
   }
 
   async list(serverName: string, subPath = '') {

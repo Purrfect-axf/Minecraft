@@ -32,6 +32,7 @@ import { createNetworkRoutes } from './routes/network.routes.ts';
 import {
   createNodesRoutes,
   createPublicAutoRegisterRoutes,
+  createPublicPairRoutes,
 } from './routes/nodes.routes.ts';
 import { createPlayersRoutes } from './routes/players.routes.ts';
 import { createServersRoutes } from './routes/servers.routes.ts';
@@ -50,6 +51,7 @@ import { CurseForgeProvider } from './services/content-providers/curseforge-prov
 import { ModrinthProvider } from './services/content-providers/modrinth-provider.ts';
 import { ContentService } from './services/content-service.ts';
 import { DiagnosticsService } from './services/diagnostics-service.ts';
+import { DiscoveryService } from './services/discovery-service.ts';
 import { DiscordService } from './services/discord-service.ts';
 import { FileService } from './services/file-service.ts';
 import { ItemIconService } from './services/item-icon-service.ts';
@@ -111,6 +113,11 @@ export interface DashboardRuntimeOptions {
   updateFetchFn?: typeof fetch;
   onRequestRestart?: () => void;
   autoRegisterRetryMs?: number;
+  pairPollIntervalMs?: number;
+  discoveryEnabled?: boolean;
+  discoveryPort?: number;
+  discoveryBeaconIntervalMs?: number;
+  discoveryPeerTtlMs?: number;
   testRemoteIp?: string;
 }
 
@@ -133,8 +140,18 @@ export function createDashboardRuntime(
   const serverPaths = new ServerPaths(config.serversPath);
   const db = new DashboardDatabase(path.join(config.dataDir, 'dashboard.sqlite'));
   const security = new SecurityManager(config.password, {
+    ownerUsername: config.ownerUsername,
     lookupUser: (username) => db.getDashboardUserAuth(username),
     onStaffLogin: (userId) => db.touchDashboardUserLogin(userId),
+    sessionStore: {
+      save: (tokenHash, session) => db.saveSession(tokenHash, session),
+      get: (tokenHash) => db.getSessionByHash(tokenHash),
+      delete: (tokenHash) => db.deleteSessionByHash(tokenHash),
+      deleteByUsername: (username) => db.deleteSessionsByUsername(username),
+      deleteByRole: (role, exceptTokenHash) =>
+        db.deleteSessionsByRole(role, exceptTokenHash),
+      pruneExpired: (nowMs) => db.pruneExpiredSessions(nowMs),
+    },
   });
   const wsHub = new WsHub({
     batchIntervalMs: options.wsBatchIntervalMs ?? 50,
@@ -146,10 +163,28 @@ export function createDashboardRuntime(
     wsHub,
     notificationBus,
     autoRegisterRetryMs: options.autoRegisterRetryMs,
+    pairPollIntervalMs: options.pairPollIntervalMs,
   });
   security.setNodeTokenValidator((token) =>
     nodeProxyService.verifyIncomingToken(token),
   );
+  const discoveryEnabled = options.discoveryEnabled ?? false;
+  const discoveryPort = options.discoveryPort ?? config.discoveryPort ?? 3091;
+  const discoveryService = new DiscoveryService({
+    enabled: discoveryEnabled,
+    discoveryPort,
+    beaconIntervalMs: options.discoveryBeaconIntervalMs,
+    peerTtlMs: options.discoveryPeerTtlMs,
+    getMachineId: () => nodeProxyService.getOrCreateMachineId(),
+    getNodeName: () => config.nodeName || os.hostname(),
+    getHttpPort: () => (listeningPort > 0 ? listeningPort : config.port),
+    isPairingOpen: () => nodeProxyService.isPairingOpen(),
+    getPairedNodeIdByMachineId: (machineId) =>
+      nodeProxyService.getPairedNodeIdByMachineId(machineId),
+    onPairedPeerSeen: (machineId, baseUrl) =>
+      nodeProxyService.tryUpdatePairedNodeBaseUrl(machineId, baseUrl),
+    wsHub,
+  });
   const rconService = new RconService({
     serverPaths,
     rconClass: options.rconClass,
@@ -413,6 +448,7 @@ export function createDashboardRuntime(
       serverPaths,
       nodeProxyService,
       telemetryService,
+      discoveryService,
       getListeningPort: () => listeningPort,
     }),
   );
@@ -425,6 +461,14 @@ export function createDashboardRuntime(
     }),
   );
 
+  app.route(
+    '/api',
+    createPublicPairRoutes({
+      nodeProxyService,
+      getSelfName: () => config.nodeName || os.hostname(),
+    }),
+  );
+
   app.use('/api/*', security.honoMiddleware());
   app.use('/api/*', rbacMiddleware());
 
@@ -433,6 +477,7 @@ export function createDashboardRuntime(
     '/api',
     createNodesRoutes({
       nodeProxyService,
+      discoveryService,
       db,
       getSelfIdentity: (c) => {
         const port = resolveEffectivePort(c, config, () => listeningPort);
@@ -462,7 +507,11 @@ export function createDashboardRuntime(
       pathname === '/api/auth' ||
       pathname.startsWith('/api/auth/') ||
       pathname === '/api/nodes' ||
-      pathname.startsWith('/api/nodes/')
+      pathname.startsWith('/api/nodes/') ||
+      pathname === '/api/pair' ||
+      pathname.startsWith('/api/pair/') ||
+      pathname === '/api/system/settings' ||
+      pathname === '/api/system/password'
     ) {
       return next();
     }
@@ -490,6 +539,7 @@ export function createDashboardRuntime(
       playerStatsService,
       db,
       maxUploadBytes: config.maxUploadBytes,
+      getMaxUploadBytes: () => config.maxUploadBytes,
     }),
   );
   app.route(
@@ -560,6 +610,20 @@ export function createDashboardRuntime(
       telemetryService,
       notificationBus,
       db,
+      config,
+      envPath,
+      security,
+      serverPaths,
+      processManager,
+      discordService,
+      curseforgeProvider,
+      nodeProxyService,
+      discoveryService,
+      fileService,
+      worldService,
+      getListeningPort: () => listeningPort,
+      discoveryEnabled,
+      discoveryPort,
     }),
   );
   app.route(
@@ -874,7 +938,14 @@ export function createDashboardRuntime(
     },
   };
 
+  function setListeningPort(port: number) {
+    if (Number.isInteger(port) && port > 0) {
+      listeningPort = port;
+    }
+  }
+
   function shutdown() {
+    discoveryService.shutdown();
     nodeProxyService.shutdown();
     updateService.shutdown();
     schedulerService.shutdown();
@@ -896,11 +967,13 @@ export function createDashboardRuntime(
     app,
     handleFetch,
     websocket,
+    setListeningPort,
     shutdown,
     services: {
       db,
       security,
       nodeProxyService,
+      discoveryService,
       wsHub,
       notificationBus,
       rconService,

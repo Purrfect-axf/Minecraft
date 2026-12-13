@@ -55,7 +55,7 @@ function renderInlineNodes(
       nodes.push(
         <code
           key={key}
-          className="px-1.5 py-0.5 rounded bg-[#0d1218] border border-slate-700/80 text-sky-300 font-mono text-[0.85em] break-all"
+          className="px-1.5 py-0.5 rounded bg-[var(--bg-input)] border border-slate-700/80 text-blue-300 font-mono text-[0.85em] break-all"
         >
           {match[2]}
         </code>,
@@ -86,7 +86,7 @@ function renderInlineNodes(
             href={safeHref}
             target="_blank"
             rel="noopener noreferrer"
-            className="text-sky-400 hover:text-sky-300 underline underline-offset-2 break-words"
+            className="text-blue-400 hover:text-blue-300 underline underline-offset-2 break-words"
           >
             {renderInlineNodes(label, key, depth + 1)}
           </a>,
@@ -123,7 +123,7 @@ function renderInlineNodes(
             href={safeHref}
             target="_blank"
             rel="noopener noreferrer"
-            className="text-sky-400 hover:text-sky-300 underline underline-offset-2 break-all"
+            className="text-blue-400 hover:text-blue-300 underline underline-offset-2 break-all"
           >
             {match[12]}
           </a>,
@@ -244,7 +244,7 @@ export function SafeMarkdown({
       blocks.push(
         <pre
           key={k}
-          className="rounded-lg bg-[#070a0e] border border-slate-800 p-3 overflow-x-auto text-xs font-mono text-slate-200 leading-relaxed"
+          className="rounded-lg bg-[#070a0e] border border-[var(--border-default)] p-3 overflow-x-auto text-xs font-mono text-slate-200 leading-relaxed"
         >
           <code>{codeLines.join('\n')}</code>
         </pre>,
@@ -283,7 +283,7 @@ export function SafeMarkdown({
 
     // Horizontal rule
     if (/^(-{3,}|\*{3,}|_{3,})$/.test(trimmed)) {
-      blocks.push(<hr key={`b-${blockKey++}`} className="border-slate-800 my-2.5" />);
+      blocks.push(<hr key={`b-${blockKey++}`} className="border-[var(--border-default)] my-2.5" />);
       i++;
       continue;
     }
@@ -322,15 +322,15 @@ export function SafeMarkdown({
       blocks.push(
         <div
           key={k}
-          className="overflow-x-auto my-2 rounded-lg border border-slate-800"
+          className="overflow-x-auto my-2 rounded-lg border border-[var(--border-default)]"
         >
           <table className="w-full text-xs border-collapse">
-            <thead className="bg-[#0d1218] text-slate-200">
+            <thead className="bg-[var(--bg-input)] text-slate-200">
               <tr>
                 {Array.from({ length: colCount }, (_, ci) => (
                   <th
                     key={`${k}-h-${ci}`}
-                    className={`px-3 py-2 font-semibold border-b border-slate-800 ${alignClass(ci)}`}
+                    className={`px-3 py-2 font-semibold border-b border-[var(--border-default)] ${alignClass(ci)}`}
                   >
                     {renderInlineNodes(headers[ci] ?? '', `${k}-h-${ci}`)}
                   </th>

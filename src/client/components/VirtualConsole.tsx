@@ -1,6 +1,10 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { parseFormattedLine, stripFormatting } from '../../shared/mc-format.ts';
-import type { ChatMessageEntry, ServerSummary } from '../../shared/types.ts';
+import type {
+  ChatMessageEntry,
+  ServerSummary,
+  TelemetrySample,
+} from '../../shared/types.ts';
 import { apiPost } from '../lib/api.ts';
 import { Icons } from '../lib/icons.tsx';
 import { LiveChatView } from './LiveChatView.tsx';
@@ -49,6 +53,7 @@ export function VirtualConsole({
   lines,
   chatMessages = [],
   summary,
+  latestSample = null,
   canSendCommand = true,
   canSendChat = true,
   onClear,
@@ -61,6 +66,7 @@ export function VirtualConsole({
   lines: string[];
   chatMessages?: ChatMessageEntry[];
   summary: ServerSummary | null;
+  latestSample?: TelemetrySample | null;
   canSendCommand?: boolean;
   canSendChat?: boolean;
   onClear: () => void;
@@ -91,6 +97,7 @@ export function VirtualConsole({
   const [historyIndex, setHistoryIndex] = useState(-1);
   const [sendingCmd, setSendingCmd] = useState(false);
   const [showAutocomplete, setShowAutocomplete] = useState(false);
+  const [copiedLog, setCopiedLog] = useState(false);
 
   const viewportRef = useRef<HTMLDivElement | null>(null);
   const [scrollTop, setScrollTop] = useState(0);
@@ -249,6 +256,19 @@ export function VirtualConsole({
     }
   };
 
+  const handleCopyLogs = async () => {
+    const text = filteredLines.map((l) => stripFormatting(l)).join('\n');
+    if (!text) return;
+    try {
+      await navigator.clipboard.writeText(text);
+      setCopiedLog(true);
+      onToast('success', `คัดลอก Log ${filteredLines.length} บรรทัดแล้ว`);
+      setTimeout(() => setCopiedLog(false), 1800);
+    } catch {
+      onToast('error', 'คัดลอก Log ไม่สำเร็จ');
+    }
+  };
+
   // Virtual window computation
   const totalCount = filteredLines.length;
   const startIndex = wrapLines
@@ -271,10 +291,79 @@ export function VirtualConsole({
   const activeMatchLine =
     matchIndices.length > 0 ? matchIndices[activeMatchPos] : -1;
 
+  const cpuVal = latestSample?.cpu ?? 0;
+  const ramPctVal = latestSample?.ramPercent ?? 0;
+  const srvMetrics = serverName ? latestSample?.servers?.[serverName] : null;
+  const tpsVal = srvMetrics?.tps ?? summary?.tps ?? null;
+  const playersNow = srvMetrics?.playersOnline ?? summary?.playersOnline ?? 0;
+  const playersCap = srvMetrics?.playersMax ?? summary?.playersMax ?? 20;
+
   return (
     <div className="panel space-y-3">
+      {/* Single-line Metric Summary Strip */}
+      <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-[var(--border-default)] bg-[var(--bg-secondary)] px-3 py-2 text-xs tabular-nums">
+        <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-[var(--text-secondary)]">
+          <span>
+            CPU <strong className="text-[var(--text-primary)]">{cpuVal.toFixed(0)}%</strong>
+          </span>
+          <span>•</span>
+          <span>
+            RAM{' '}
+            <strong
+              style={{
+                color:
+                  ramPctVal > 85
+                    ? 'var(--status-crashed)'
+                    : 'var(--text-primary)',
+              }}
+            >
+              {ramPctVal.toFixed(0)}%
+            </strong>
+          </span>
+          {tpsVal !== null ? (
+            <>
+              <span>•</span>
+              <span>
+                TPS{' '}
+                <strong
+                  style={{
+                    color:
+                      tpsVal < 15
+                        ? 'var(--status-crashed)'
+                        : tpsVal < 18
+                          ? 'var(--status-starting)'
+                          : 'var(--status-online)',
+                  }}
+                >
+                  {tpsVal.toFixed(1)}
+                </strong>
+              </span>
+            </>
+          ) : null}
+          <span>•</span>
+          <span>
+            ผู้เล่น{' '}
+            <strong className="text-[var(--text-primary)]">
+              {playersNow}/{playersCap}
+            </strong>
+          </span>
+          <span>•</span>
+          <span>
+            Uptime{' '}
+            <strong className="text-[var(--text-primary)]">
+              {summary?.state === 'online' && summary.uptime
+                ? summary.uptime
+                : 'ปิดอยู่'}
+            </strong>
+          </span>
+        </div>
+        <span className="text-[11px] text-[var(--text-muted)] mono">
+          Port {summary?.port || '-'}
+        </span>
+      </div>
+
       {/* Console / Live Chat Sub-Tab Switcher */}
-      <div className="border-b border-slate-800/80 -mx-4 px-4 -mt-1">
+      <div className="border-b border-[var(--border-default)] -mx-4 px-4">
         <div
           ref={paneTabsBarRef}
           className="tabs-bar"
@@ -294,7 +383,7 @@ export function VirtualConsole({
             }`}
           >
             <Icons.Terminal size={14} />
-            <span>Console Log</span>
+            <span>Console</span>
           </button>
 
           <button
@@ -313,7 +402,7 @@ export function VirtualConsole({
             }`}
           >
             <Icons.MessageSquare size={14} />
-            <span>แชตสดในเกม</span>
+            <span>แชตในเกม</span>
             {hasUnreadChat ? (
               <span
                 className="w-2 h-2 rounded-full bg-blue-500"
@@ -439,6 +528,16 @@ export function VirtualConsole({
           <TactileButton
             type="button"
             className="btn btn-xs btn-secondary"
+            disabled={filteredLines.length === 0}
+            onClick={() => void handleCopyLogs()}
+          >
+            {copiedLog ? <Icons.Check size={13} className="text-emerald-400" /> : <Icons.Copy size={13} />}
+            <span>{copiedLog ? 'คัดลอกแล้ว' : 'คัดลอก Log'}</span>
+          </TactileButton>
+
+          <TactileButton
+            type="button"
+            className="btn btn-xs btn-secondary"
             onClick={() => {
               onClear();
               setUnreadCount(0);
@@ -454,7 +553,7 @@ export function VirtualConsole({
         {totalCount === 0 ? (
           <div
             className="log-viewport flex flex-col items-center justify-center text-center p-6"
-            style={{ height: 'clamp(300px, 52vh, 480px)' }}
+            style={{ height: 'clamp(380px, 62vh, 620px)' }}
           >
             {searchQuery.trim() ? (
               <>
@@ -480,9 +579,6 @@ export function VirtualConsole({
                 <p className="text-sm font-medium text-slate-300 mb-1">
                   ยังไม่มีข้อความ Console
                 </p>
-                <p className="text-xs text-slate-500 mb-3">
-                  กด Start เพื่อเปิดเซิร์ฟเวอร์และดู Log สดแบบเรียลไทม์
-                </p>
                 {summary && summary.state === 'offline' ? (
                   <TactileButton
                     type="button"
@@ -490,7 +586,7 @@ export function VirtualConsole({
                     onClick={onStartServer}
                   >
                     <Icons.Play size={14} />
-                    <span>Start เซิร์ฟเวอร์</span>
+                    <span>เปิดเซิร์ฟ</span>
                   </TactileButton>
                 ) : null}
               </>
@@ -501,7 +597,7 @@ export function VirtualConsole({
             ref={viewportRef}
             onScroll={handleScroll}
             className="log-viewport"
-            style={{ height: 'clamp(300px, 52vh, 480px)' }}
+            style={{ height: 'clamp(380px, 62vh, 620px)' }}
             role="log"
             aria-live="off"
           >
@@ -562,7 +658,7 @@ export function VirtualConsole({
       </div>
 
       {/* Command Bar */}
-      <form onSubmit={sendCommand} className="relative flex gap-2">
+      <form onSubmit={sendCommand} className="relative">
         {showAutocomplete && suggestions.length > 0 ? (
           <div
             className="absolute bottom-full left-0 right-0 mb-1.5 rounded-lg border p-1.5 z-30 shadow-xl max-h-48 overflow-y-auto"
@@ -589,61 +685,63 @@ export function VirtualConsole({
           </div>
         ) : null}
 
-        <div className="relative flex-1 flex items-center">
-          <span className="absolute left-3 mono text-slate-400 select-none">&gt;</span>
-          <input
-            type="text"
-            className="input mono pl-7"
-            value={cmdInput}
-            disabled={!serverName || sendingCmd || !canSendCommand}
-            placeholder={
-              !canSendCommand
-                ? 'บัญชีระดับ Viewer ดู Console ได้อย่างเดียว (ไม่สามารถส่งคำสั่งได้)'
-                : 'พิมพ์คำสั่งเซิร์ฟเวอร์ (กด ↑/↓ ดูประวัติ)...'
-            }
-            aria-label="ช่องส่งคำสั่งเซิร์ฟเวอร์"
-            onFocus={() => setShowAutocomplete(true)}
-            onBlur={() => setTimeout(() => setShowAutocomplete(false), 150)}
-            onChange={(e) => {
-              setCmdInput(e.target.value);
-              setHistoryIndex(-1);
-            }}
-            onKeyDown={(e) => {
-              if (e.key === 'ArrowUp' && cmdHistory.length > 0) {
-                e.preventDefault();
-                const nextIdx = Math.min(cmdHistory.length - 1, historyIndex + 1);
-                setHistoryIndex(nextIdx);
-                setCmdInput(cmdHistory[nextIdx] || '');
-              } else if (e.key === 'ArrowDown') {
-                e.preventDefault();
-                if (historyIndex <= 0) {
-                  setHistoryIndex(-1);
-                  setCmdInput('');
-                } else {
-                  const nextIdx = historyIndex - 1;
-                  setHistoryIndex(nextIdx);
-                  setCmdInput(cmdHistory[nextIdx] || '');
+          <div className="flex flex-wrap sm:flex-nowrap gap-2">
+            <div className="relative flex-1 flex items-center min-w-0">
+              <span className="absolute left-3 mono text-slate-400 select-none">&gt;</span>
+              <input
+                type="text"
+                className="input mono pl-7"
+                value={cmdInput}
+                disabled={!serverName || sendingCmd || !canSendCommand}
+                placeholder={
+                  !canSendCommand
+                    ? 'สิทธิ์ Viewer ส่งคำสั่งไม่ได้'
+                    : 'พิมพ์คำสั่ง (↑/↓ ดูประวัติ)...'
                 }
-              }
-            }}
-          />
-        </div>
+                aria-label="ช่องส่งคำสั่งเซิร์ฟเวอร์"
+                onFocus={() => setShowAutocomplete(true)}
+                onBlur={() => setTimeout(() => setShowAutocomplete(false), 150)}
+                onChange={(e) => {
+                  setCmdInput(e.target.value);
+                  setHistoryIndex(-1);
+                }}
+                onKeyDown={(e) => {
+                  if (e.key === 'ArrowUp' && cmdHistory.length > 0) {
+                    e.preventDefault();
+                    const nextIdx = Math.min(cmdHistory.length - 1, historyIndex + 1);
+                    setHistoryIndex(nextIdx);
+                    setCmdInput(cmdHistory[nextIdx] || '');
+                  } else if (e.key === 'ArrowDown') {
+                    e.preventDefault();
+                    if (historyIndex <= 0) {
+                      setHistoryIndex(-1);
+                      setCmdInput('');
+                    } else {
+                      const nextIdx = historyIndex - 1;
+                      setHistoryIndex(nextIdx);
+                      setCmdInput(cmdHistory[nextIdx] || '');
+                    }
+                  }
+                }}
+              />
+            </div>
 
-        <TactileButton
-          type="submit"
-          className="btn btn-primary"
-          pending={sendingCmd}
-          pendingText="กำลังส่ง..."
-          disabled={!serverName || !cmdInput.trim() || !canSendCommand}
-        >
-          ส่งคำสั่ง
-        </TactileButton>
-      </form>
+            <TactileButton
+              type="submit"
+              className="btn btn-primary shrink-0"
+              pending={sendingCmd}
+              pendingText="กำลังส่ง..."
+              disabled={!serverName || !cmdInput.trim() || !canSendCommand}
+            >
+              ส่งคำสั่ง
+            </TactileButton>
+          </div>
+        </form>
         </>
       )}
 
       {/* Metadata Footer */}
-      <div className="flex flex-wrap items-center gap-x-5 gap-y-1 text-xs text-slate-400 pt-1 border-t border-slate-800/80">
+      <div className="flex flex-wrap items-center gap-x-5 gap-y-1 text-xs text-[var(--text-secondary)] pt-1 border-t border-[var(--border-subtle)]">
         <span>
           Uptime:{' '}
           <strong className="text-slate-200 tabular-nums">

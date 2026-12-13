@@ -18,25 +18,25 @@ const ROLE_META: Array<{
     role: 'owner',
     badgeClass: 'role-badge-owner',
     label: 'Owner',
-    summary: 'เข้าถึงทุกฟังก์ชันเต็มระบบ + ล็อกอินผ่าน .env PASSWORD',
+    summary: 'เข้าถึงทุกฟังก์ชันเต็มระบบ',
   },
   {
     role: 'admin',
     badgeClass: 'role-badge-admin',
     label: 'Admin',
-    summary: 'จัดการเซิร์ฟเวอร์ ม็อด ไฟล์ Backup และเพิ่ม/ลดบัญชี Staff ได้ครบ',
+    summary: 'จัดการเซิร์ฟ ม็อด ไฟล์ Backup และทีมงาน',
   },
   {
     role: 'moderator',
     badgeClass: 'role-badge-moderator',
     label: 'Moderator',
-    summary: 'เปิด/ปิด/รีสตาร์ท ส่งคำสั่ง/แชต จัดการผู้เล่น คลัง และควบคุมโลก',
+    summary: 'เปิด-ปิดเซิร์ฟ คุมผู้เล่น แชต และโลก',
   },
   {
     role: 'viewer',
     badgeClass: 'role-badge-viewer',
     label: 'Viewer',
-    summary: 'ดูสถานะ กราฟ Log แชต สถิติ และไฟล์แบบอ่านอย่างเดียว (ห้ามแก้ไข)',
+    summary: 'ดูสถานะ Log และสถิติอย่างเดียว',
   },
 ];
 
@@ -247,14 +247,9 @@ export function StaffUsersView({
       {/* 4-Role Comparison Card */}
       <section className="panel space-y-3">
         <div className="flex flex-wrap items-center justify-between gap-2">
-          <div>
-            <h2 className="text-base font-semibold m-0">
-              สิทธิ์ทีมงาน &amp; Multi-User RBAC
-            </h2>
-            <p className="text-xs text-slate-400 m-0">
-              เมื่อปิดใช้งาน เปลี่ยนสิทธิ์ รีเซ็ตรหัส หรือลบบัญชี ระบบจะตัด Session ที่ใช้งานอยู่ทันที
-            </p>
-          </div>
+          <h2 className="text-base font-semibold m-0">
+            สิทธิ์ทีมงาน
+          </h2>
           <div className="flex items-center gap-2">
             <TactileButton
               type="button"
@@ -283,7 +278,7 @@ export function StaffUsersView({
           {ROLE_META.map((item) => (
             <div
               key={item.role}
-              className="rounded-lg border border-slate-800 bg-[#0d1218] p-3 space-y-1.5"
+              className="rounded-lg border border-[var(--border-default)] bg-[var(--bg-input)] p-3 space-y-1.5"
             >
               <span className={`role-badge ${item.badgeClass}`}>{item.label}</span>
               <p className="text-xs text-slate-300 m-0 leading-relaxed">
@@ -298,25 +293,19 @@ export function StaffUsersView({
       <section className="panel space-y-3">
         <div className="flex items-center justify-between">
           <h3 className="text-sm font-semibold m-0">
-            บัญชี Staff ในระบบ ({users.length})
+            บัญชี Staff ({users.length})
           </h3>
-          <span className="text-xs text-slate-400">
-            Owner หลักจัดการผ่าน <code className="mono">.env</code> (ไม่สามารถแก้ไขจากหน้าเว็บ)
-          </span>
         </div>
 
         {loading && users.length === 0 ? (
           <div className="py-10 text-center text-xs text-slate-400">
-            กำลังโหลดรายชื่อ Staff...
+            กำลังโหลด...
           </div>
         ) : users.length === 0 ? (
-          <div className="py-10 text-center space-y-2 border border-dashed border-slate-800 rounded-lg">
+          <div className="py-10 text-center space-y-2 border border-dashed border-[var(--border-default)] rounded-lg">
             <Icons.Users size={24} className="mx-auto text-slate-500" />
             <p className="text-sm font-medium text-slate-300 m-0">
-              ยังไม่มีบัญชีทีมงาน (Staff)
-            </p>
-            <p className="text-xs text-slate-500 m-0">
-              กดปุ่ม &quot;เพิ่ม Staff&quot; เพื่อสร้างบัญชีให้ Admin, Moderator หรือ Viewer
+              ยังไม่มีบัญชี Staff
             </p>
           </div>
         ) : (
@@ -329,7 +318,7 @@ export function StaffUsersView({
               return (
                 <article
                   key={u.id}
-                  className="rounded-lg border border-slate-800 bg-[#0d1218] p-3 flex flex-wrap items-center justify-between gap-3"
+                  className="rounded-lg border border-[var(--border-default)] bg-[var(--bg-input)] p-3 flex flex-wrap items-center justify-between gap-3"
                 >
                   <div className="min-w-[180px] space-y-1">
                     <div className="flex items-center gap-2">
@@ -340,7 +329,7 @@ export function StaffUsersView({
                         {info.label}
                       </span>
                       {isSelf ? (
-                        <span className="text-[11px] px-1.5 py-0.5 rounded bg-slate-800 text-slate-300 border border-slate-700">
+                        <span className="text-[11px] px-1.5 py-0.5 rounded bg-slate-800 text-slate-300 border border-[var(--border-default)]">
                           บัญชีของคุณ
                         </span>
                       ) : null}

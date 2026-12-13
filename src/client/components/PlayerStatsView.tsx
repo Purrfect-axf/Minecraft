@@ -25,7 +25,7 @@ function rankBadgeClass(index: number): string {
   if (index === 0) return 'text-amber-300 bg-amber-500/15 border-amber-500/40';
   if (index === 1) return 'text-slate-200 bg-slate-500/20 border-slate-400/40';
   if (index === 2) return 'text-orange-300 bg-orange-500/15 border-orange-500/40';
-  return 'text-slate-400 bg-slate-800/70 border-slate-700';
+  return 'text-slate-400 bg-slate-800/70 border-[var(--border-default)]';
 }
 
 export function PlayerStatsView({
@@ -80,14 +80,9 @@ export function PlayerStatsView({
       <div className="panel flex flex-wrap items-center justify-between gap-3">
         <div className="flex items-center gap-2">
           <Icons.Trophy size={18} className="text-amber-400" />
-          <div>
-            <h3 className="text-sm font-semibold m-0">
-              สถิติผู้เล่น &amp; Leaderboard
-            </h3>
-            <p className="text-xs text-slate-400 m-0">
-              อ่านจากไฟล์สถิติของโลก {data?.worldName || 'world'} (ทำงานได้แม้ปิดเซิร์ฟเวอร์)
-            </p>
-          </div>
+          <h3 className="text-sm font-semibold m-0">
+            สถิติผู้เล่น ({data?.worldName || 'world'})
+          </h3>
         </div>
 
         <div className="flex flex-wrap items-center gap-2">
@@ -97,11 +92,11 @@ export function PlayerStatsView({
             value={sortBy}
             onChange={(e) => setSortBy(e.target.value as PlayerStatsSortBy)}
           >
-            <option value="playTime">เรียงตามเวลาเล่นสะสม</option>
-            <option value="kills">เรียงตามจำนวนกำจัด (Mob + Player)</option>
-            <option value="blocksMined">เรียงตามจำนวนขุดบล็อก</option>
-            <option value="distance">เรียงตามระยะทางเดินทาง</option>
-            <option value="deaths">เรียงตามจำนวนตาย</option>
+            <option value="playTime">เวลาเล่น</option>
+            <option value="kills">Kills</option>
+            <option value="blocksMined">ขุดบล็อก</option>
+            <option value="distance">ระยะทาง</option>
+            <option value="deaths">ตาย</option>
           </select>
 
           <TactileButton
@@ -119,19 +114,19 @@ export function PlayerStatsView({
       {/* 4 Summary KPI Cards */}
       <div className="grid grid-cols-2 lg:grid-cols-4 gap-3">
         <div className="panel py-3 px-4">
-          <div className="text-xs text-slate-400">ผู้เล่นที่มีสถิติ</div>
+          <div className="text-xs text-slate-400">ผู้เล่น</div>
           <div className="text-xl font-bold tabular-nums text-slate-100 mt-1">
             {players.length.toLocaleString()} คน
           </div>
         </div>
         <div className="panel py-3 px-4">
-          <div className="text-xs text-slate-400">เวลาเล่นรวมทุกคน</div>
+          <div className="text-xs text-slate-400">เวลาเล่นรวม</div>
           <div className="text-xl font-bold tabular-nums text-blue-300 mt-1">
             {formatPlayTime(totals.totalMinutes)}
           </div>
         </div>
         <div className="panel py-3 px-4">
-          <div className="text-xs text-slate-400">กำจัด Mob / Player รวม</div>
+          <div className="text-xs text-slate-400">Kills รวม</div>
           <div className="text-xl font-bold tabular-nums text-emerald-300 mt-1">
             {totals.totalKills.toLocaleString()}
           </div>
@@ -147,35 +142,31 @@ export function PlayerStatsView({
       {/* Leaderboard */}
       {loading && players.length === 0 ? (
         <div className="panel py-12 text-center text-sm text-slate-400">
-          กำลังอ่านสถิติผู้เล่นจากเซิร์ฟเวอร์...
+          กำลังโหลดสถิติ...
         </div>
       ) : players.length === 0 ? (
         <div className="panel py-12 text-center space-y-2">
           <Icons.Trophy size={26} className="mx-auto text-slate-500" />
-          <h4 className="text-base font-semibold m-0">ยังไม่มีข้อมูลสถิติผู้เล่นในโลกนี้</h4>
-          <p className="text-xs text-slate-400 m-0">
-            สถิติจะถูกสร้างอัตโนมัติในโฟลเดอร์ stats หลังผู้เล่นเข้าเกมและระบบบันทึกโลก
-          </p>
+          <h4 className="text-base font-semibold m-0">ยังไม่มีสถิติผู้เล่น</h4>
         </div>
       ) : (
         <>
           {/* Desktop Table */}
-          <div className="hidden md:block panel p-0 overflow-hidden">
-            <div className="overflow-x-auto">
-              <table className="w-full text-left text-xs border-collapse">
-                <thead className="bg-[#0d1218] text-slate-400">
-                  <tr>
-                    <th className="p-3 border-b border-slate-800 w-16">อันดับ</th>
-                    <th className="p-3 border-b border-slate-800">ผู้เล่น</th>
-                    <th className="p-3 border-b border-slate-800">เวลาเล่น</th>
-                    <th className="p-3 border-b border-slate-800">Kills (Mob / PvP)</th>
-                    <th className="p-3 border-b border-slate-800">ตาย</th>
-                    <th className="p-3 border-b border-slate-800">ขุดบล็อก (ยอดนิยม)</th>
-                    <th className="p-3 border-b border-slate-800">ระยะทาง</th>
-                    <th className="p-3 border-b border-slate-800 text-right">รายละเอียด</th>
-                  </tr>
-                </thead>
-                <tbody className="divide-y divide-slate-800/70">
+          <div className="hidden md:block table-wrap">
+            <table className="data-table">
+              <thead>
+                <tr>
+                  <th className="w-16">อันดับ</th>
+                  <th>ผู้เล่น</th>
+                  <th>เวลาเล่น</th>
+                  <th>Kills (Mob / PvP)</th>
+                  <th>ตาย</th>
+                  <th>ขุดบล็อก (ยอดนิยม)</th>
+                  <th>ระยะทาง</th>
+                  <th className="text-right">รายละเอียด</th>
+                </tr>
+              </thead>
+              <tbody>
                   {players.map((p: PlayerStatsEntry, idx: number) => {
                     const isExpanded = expandedUuid === p.uuid;
                     const topBlock = p.topMined[0];
@@ -255,7 +246,7 @@ export function PlayerStatsView({
                           </td>
                         </tr>
                         {isExpanded ? (
-                          <tr className="bg-[#0b0f14]">
+                          <tr className="bg-[var(--bg-input)]">
                             <td colSpan={8} className="p-4">
                               <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
                                 <div className="space-y-2">
@@ -269,7 +260,7 @@ export function PlayerStatsView({
                                       {p.topMined.map((item) => (
                                         <div
                                           key={item.id}
-                                          className="flex items-center justify-between px-2.5 py-1.5 rounded bg-slate-900/70 border border-slate-800"
+                                          className="flex items-center justify-between px-2.5 py-1.5 rounded bg-slate-900/70 border border-[var(--border-default)]"
                                         >
                                           <div className="flex items-center gap-2">
                                             <MinecraftItemIcon itemId={item.id} size={22} />
@@ -297,7 +288,7 @@ export function PlayerStatsView({
                                       {p.topKilled.map((mob) => (
                                         <div
                                           key={mob.id}
-                                          className="flex items-center justify-between px-2.5 py-1.5 rounded bg-slate-900/70 border border-slate-800"
+                                          className="flex items-center justify-between px-2.5 py-1.5 rounded bg-slate-900/70 border border-[var(--border-default)]"
                                         >
                                           <span className="text-slate-200">
                                             {formatMcId(mob.id)}
@@ -319,7 +310,6 @@ export function PlayerStatsView({
                   })}
                 </tbody>
               </table>
-            </div>
           </div>
 
           {/* Mobile Cards */}
@@ -357,7 +347,7 @@ export function PlayerStatsView({
                     </button>
                   </div>
 
-                  <div className="grid grid-cols-3 gap-2 text-center text-xs bg-slate-900/60 rounded-lg p-2 border border-slate-800">
+                  <div className="grid grid-cols-3 gap-2 text-center text-xs bg-slate-900/60 rounded-lg p-2 border border-[var(--border-default)]">
                     <div>
                       <div className="text-slate-400">Kills</div>
                       <div className="font-semibold tabular-nums text-emerald-300">
@@ -379,7 +369,7 @@ export function PlayerStatsView({
                   </div>
 
                   {isExpanded ? (
-                    <div className="space-y-2 pt-2 border-t border-slate-800 text-xs">
+                    <div className="space-y-2 pt-2 border-t border-[var(--border-default)] text-xs">
                       <div className="font-semibold text-amber-300">
                         Top 5 บล็อกที่ขุด
                       </div>

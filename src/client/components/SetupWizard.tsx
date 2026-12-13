@@ -27,12 +27,14 @@ export function SetupWizard({
   const [confirmPassword, setConfirmPassword] = useState('');
   const [showPassword, setShowPassword] = useState(false);
   const [nodeName, setNodeName] = useState(status.defaultNodeName || 'mc-node');
+  const [ownerUsername, setOwnerUsername] = useState(
+    status.defaultOwnerUsername || 'owner',
+  );
   const [serversPath, setServersPath] = useState(
     status.defaultServersPath || '.\\servers',
   );
   const [enableRemoteOwner, setEnableRemoteOwner] = useState(true);
   const [inviteCode, setInviteCode] = useState('');
-  const [showManualInvite, setShowManualInvite] = useState(false);
 
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState('');
@@ -45,16 +47,23 @@ export function SetupWizard({
     if (submitting) return;
     setError('');
 
+    const cleanOwner = ownerUsername.trim();
+    if (cleanOwner && !/^[a-zA-Z0-9._-]{2,32}$/.test(cleanOwner)) {
+      setError(
+        'ชื่อผู้ดูแลต้องยาว 2–32 ตัวอักษร และใช้ได้เฉพาะ a-z, A-Z, 0-9, ., _, -',
+      );
+      return;
+    }
+    if (!nodeName.trim()) {
+      setError('กรุณาระบุชื่อเครื่อง');
+      return;
+    }
     if (password.length < 6) {
       setError('รหัสผ่านต้องมีความยาวอย่างน้อย 6 ตัวอักษร');
       return;
     }
     if (password !== confirmPassword) {
       setError('รหัสผ่านทั้งสองช่องไม่ตรงกัน');
-      return;
-    }
-    if (!nodeName.trim()) {
-      setError('กรุณาระบุชื่อเครื่อง');
       return;
     }
     if (!serversPath.trim()) {
@@ -70,6 +79,7 @@ export function SetupWizard({
         '/api/setup/complete',
         {
           password,
+          ownerUsername: cleanOwner || 'owner',
           nodeName: nodeName.trim(),
           serversPath: serversPath.trim(),
           enableRemoteOwner,
@@ -119,12 +129,12 @@ export function SetupWizard({
           </div>
           <div>
             <h1 id="setup-wizard-title" className="text-lg font-semibold m-0">
-              ตั้งค่าเริ่มต้น MC Server Cockpit v2
+              ตั้งค่าเริ่มต้น
             </h1>
             <p className="text-xs text-slate-400 m-0">
               {result
-                ? 'ระบบพร้อมใช้งานแล้ว ตรวจสอบสถานะการเชื่อมต่อด้านล่าง'
-                : `ตั้งรหัสผ่านผู้ดูแลและโฟลเดอร์เซิร์ฟเวอร์ (IP ที่ตรวจพบ: ${status.detectedHostIp}:${status.port})`}
+                ? 'พร้อมใช้งานแล้ว'
+                : `IP: ${status.detectedHostIp}:${status.port}`}
             </p>
           </div>
         </div>
@@ -150,10 +160,50 @@ export function SetupWizard({
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
               <div>
                 <label
+                  htmlFor="setup-nodename-input"
+                  className="block text-xs font-medium text-slate-300 mb-1.5"
+                >
+                  ชื่อเครื่อง
+                </label>
+                <input
+                  id="setup-nodename-input"
+                  type="text"
+                  className="input"
+                  value={nodeName}
+                  onChange={(e) => setNodeName(e.target.value)}
+                  placeholder="เช่น PC-บ้าน"
+                  maxLength={60}
+                  required
+                />
+              </div>
+
+              <div>
+                <label
+                  htmlFor="setup-owner-username-input"
+                  className="block text-xs font-medium text-slate-300 mb-1.5"
+                >
+                  ชื่อผู้ดูแล
+                </label>
+                <input
+                  id="setup-owner-username-input"
+                  type="text"
+                  className="input"
+                  value={ownerUsername}
+                  onChange={(e) => setOwnerUsername(e.target.value)}
+                  placeholder="owner หรือชื่อตัวเอง"
+                  maxLength={32}
+                  autoComplete="username"
+                />
+              </div>
+            </div>
+
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+              <div>
+                <label
                   htmlFor="setup-password-input"
                   className="block text-xs font-medium text-slate-300 mb-1.5"
                 >
-                  รหัสผ่าน Dashboard (อย่างน้อย 6 ตัว)
+                  รหัสผ่าน (6+ ตัว)
                 </label>
                 <div className="relative flex items-center">
                   <input
@@ -202,106 +252,56 @@ export function SetupWizard({
               </div>
             </div>
 
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-              <div>
-                <label
-                  htmlFor="setup-nodename-input"
-                  className="block text-xs font-medium text-slate-300 mb-1.5"
-                >
-                  ชื่อเครื่องนี้
-                </label>
-                <input
-                  id="setup-nodename-input"
-                  type="text"
-                  className="input"
-                  value={nodeName}
-                  onChange={(e) => setNodeName(e.target.value)}
-                  placeholder="เช่น เครื่องเพื่อน A"
-                  maxLength={60}
-                  required
-                />
-              </div>
-
-              <div>
-                <label
-                  htmlFor="setup-serverspath-input"
-                  className="block text-xs font-medium text-slate-300 mb-1.5"
-                >
-                  โฟลเดอร์เก็บเซิร์ฟเวอร์
-                </label>
-                <input
-                  id="setup-serverspath-input"
-                  type="text"
-                  className="input font-mono text-xs"
-                  value={serversPath}
-                  onChange={(e) => setServersPath(e.target.value)}
-                  placeholder=".\servers"
-                  required
-                />
-              </div>
+            <div>
+              <label
+                htmlFor="setup-serverspath-input"
+                className="block text-xs font-medium text-slate-300 mb-1.5"
+              >
+                โฟลเดอร์เซิร์ฟเวอร์
+              </label>
+              <input
+                id="setup-serverspath-input"
+                type="text"
+                className="input font-mono text-xs"
+                value={serversPath}
+                onChange={(e) => setServersPath(e.target.value)}
+                placeholder=".\servers"
+                required
+              />
             </div>
 
-            <label className="flex items-start gap-2.5 rounded-xl border border-slate-700/70 bg-slate-900/40 p-3 cursor-pointer">
+            <label className="flex items-center gap-2.5 rounded-xl border border-slate-700/70 bg-slate-900/40 p-3 cursor-pointer">
               <input
                 type="checkbox"
                 checked={enableRemoteOwner}
                 onChange={(e) => setEnableRemoteOwner(e.target.checked)}
-                className="mt-0.5 rounded border-slate-600"
+                className="rounded border-slate-600"
               />
-              <div className="space-y-0.5">
-                <div className="text-xs font-medium text-slate-200">
-                  เปิดรับการควบคุมจากเครื่องหลัก (Owner) ผ่าน Radmin VPN / LAN
-                </div>
-                <div className="text-[11px] text-slate-400">
-                  สร้าง Node Token และ Pairing Code ให้อัตโนมัติเพื่อให้เครื่องหลักช่วยดูแลได้
-                </div>
-              </div>
+              <span className="text-xs font-medium text-slate-200">
+                รับการเชื่อมจากเครื่องหลัก (LAN / Radmin)
+              </span>
             </label>
 
             {enableRemoteOwner ? (
-              detectedInvite ? (
-                <div className="space-y-2">
-                  <button
-                    type="button"
-                    onClick={() => setShowManualInvite((v) => !v)}
-                    className="text-xs text-sky-400 hover:text-sky-300 cursor-pointer flex items-center gap-1"
-                  >
-                    {showManualInvite ? (
-                      <Icons.ChevronUp size={13} />
-                    ) : (
-                      <Icons.ChevronDown size={13} />
-                    )}
-                    <span>วางโค้ดเชิญ (MCINVITE) ด้วยตนเองแทนไฟล์</span>
-                  </button>
-
-                  {showManualInvite ? (
-                    <input
-                      type="text"
-                      className="input font-mono text-xs"
-                      value={inviteCode}
-                      onChange={(e) => setInviteCode(e.target.value)}
-                      placeholder="วางโค้ด MCINVITE:v1:... (เว้นว่างเพื่อใช้ owner-invite.json)"
-                    />
-                  ) : null}
-                </div>
-              ) : (
-                <div>
-                  <label
-                    htmlFor="setup-invite-code-input"
-                    className="block text-xs font-medium text-slate-300 mb-1.5"
-                  >
-                    โค้ดเชิญจาก Owner (ไม่บังคับ — เว้นว่างได้หากเครื่องนี้เป็นเครื่องหลัก)
-                  </label>
+              <details className="rounded-xl border border-slate-700/60 bg-slate-900/30 px-3.5 py-2.5">
+                <summary className="text-xs text-slate-300 cursor-pointer select-none font-medium">
+                  มีโค้ดเชิญ MCINVITE?
+                </summary>
+                <div className="mt-2.5 space-y-1.5">
                   <input
                     id="setup-invite-code-input"
                     type="text"
                     className="input font-mono text-xs"
                     value={inviteCode}
                     onChange={(e) => setInviteCode(e.target.value)}
-                    placeholder="วางโค้ด MCINVITE:v1:... ที่ได้จาก Owner (ถ้ามี)"
+                    placeholder={
+                      detectedInvite
+                        ? 'MCINVITE:v1:... (หรือใช้ owner-invite.json)'
+                        : 'วางโค้ด MCINVITE:v1:...'
+                    }
                   />
                 </div>
-              )
+              </details>
             ) : null}
 
             {error ? (
@@ -331,6 +331,12 @@ export function SetupWizard({
         ) : (
           <div className="space-y-4">
             <div className="rounded-xl border border-slate-700/70 bg-slate-900/40 p-3.5 text-xs space-y-1.5">
+              <div className="flex items-center justify-between gap-2">
+                <span className="text-slate-400">ชื่อผู้ดูแล:</span>
+                <span className="font-medium text-slate-100">
+                  {result.user.username}
+                </span>
+              </div>
               <div className="flex items-center justify-between gap-2">
                 <span className="text-slate-400">ชื่อเครื่อง:</span>
                 <span className="font-medium text-slate-100">{result.nodeName}</span>
@@ -376,13 +382,10 @@ export function SetupWizard({
                 </div>
               )
             ) : result.pairingCode ? (
-              <div className="rounded-xl border border-sky-500/40 bg-sky-950/20 p-4 space-y-2.5">
-                <div className="text-xs sm:text-sm font-medium text-sky-200">
-                  โค้ดเชื่อมต่อ 1 คลิกสำหรับส่งให้ Owner (Pairing Code)
+              <div className="rounded-xl border border-blue-500/40 bg-blue-950/20 p-4 space-y-2.5">
+                <div className="text-xs sm:text-sm font-medium text-blue-200">
+                  Pairing Code สำหรับเครื่องหลัก
                 </div>
-                <p className="text-[11px] text-slate-300 m-0">
-                  หากต้องการให้เครื่องหลักเพิ่มเครื่องนี้โดยไม่มีไฟล์เชิญ ส่งโค้ดด้านล่างให้ Owner วางในหน้าจัดการเครื่องลูกได้เลย
-                </p>
                 <div className="flex flex-wrap items-center gap-2">
                   <input
                     type="text"
@@ -397,7 +400,7 @@ export function SetupWizard({
                     onClick={() => void handleCopyPairingCode()}
                   >
                     <Icons.Copy size={14} />
-                    <span>คัดลอกโค้ด 1 คลิก</span>
+                    <span>คัดลอกโค้ด</span>
                   </TactileButton>
                 </div>
               </div>

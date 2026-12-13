@@ -78,9 +78,9 @@ export const CONTENT_SORT_OPTIONS: Array<{
   id: ContentSortOption;
   label: string;
 }> = [
-  { id: 'relevance', label: 'ยอดนิยม / เกี่ยวข้อง' },
-  { id: 'downloads', label: 'ดาวน์โหลดสูงสุด' },
-  { id: 'follows', label: 'ผู้ติดตามสูงสุด' },
+  { id: 'relevance', label: 'ยอดนิยม' },
+  { id: 'downloads', label: 'โหลดสูงสุด' },
+  { id: 'follows', label: 'ผู้ติดตาม' },
   { id: 'updated', label: 'อัปเดตล่าสุด' },
   { id: 'newest', label: 'มาใหม่' },
 ];
@@ -140,35 +140,35 @@ export const LICENSE_FILTER_OPTIONS: Array<{ value: string; label: string }> = [
 ];
 
 const FACET_HEADER_LABELS: Record<string, string> = {
-  categories: 'หมวดหมู่ทั่วไป',
-  resolutions: 'ความละเอียด (Resolutions)',
-  features: 'ฟีเจอร์ (Features)',
+  categories: 'หมวดหมู่',
+  resolutions: 'ความละเอียด',
+  features: 'ฟีเจอร์',
   performance: 'ประสิทธิภาพ',
   other: 'อื่นๆ',
 };
 
 const CATEGORY_LABELS: Record<string, string> = {
-  optimization: 'Optimization (เพิ่ม FPS)',
-  utility: 'Utility (อรรถประโยชน์)',
-  technology: 'Technology (เทคโนโลยี)',
-  magic: 'Magic (เวทมนตร์)',
-  adventure: 'Adventure (ผจญภัย)',
+  optimization: 'Optimization',
+  utility: 'Utility',
+  technology: 'Technology',
+  magic: 'Magic',
+  adventure: 'Adventure',
   worldgen: 'World Generation',
-  storage: 'Storage (จัดเก็บของ)',
+  storage: 'Storage',
   library: 'Library / API',
-  decoration: 'Decoration (ตกแต่ง)',
+  decoration: 'Decoration',
   management: 'Server Management',
-  economy: 'Economy (เศรษฐกิจ)',
+  economy: 'Economy',
   minigame: 'Minigame',
   chat: 'Chat & Social',
   transportation: 'Transportation',
-  quests: 'Quests (เควส)',
-  lightweight: 'Lightweight (เบาเครื่อง)',
+  quests: 'Quests',
+  lightweight: 'Lightweight',
   multiplayer: 'Multiplayer',
-  combat: 'Combat (ต่อสู้)',
-  equipment: 'Equipment (อุปกรณ์)',
-  food: 'Food (อาหาร)',
-  mobs: 'Mobs (สัตว์/มอนสเตอร์)',
+  combat: 'Combat',
+  equipment: 'Equipment',
+  food: 'Food',
+  mobs: 'Mobs',
   social: 'Social',
   cursed: 'Cursed',
   'game-mechanics': 'Game Mechanics',
@@ -178,7 +178,7 @@ const CATEGORY_LABELS: Record<string, string> = {
   themed: 'Themed',
   tweaks: 'Tweaks',
   gui: 'GUI / UI',
-  audio: 'Audio (เสียง)',
+  audio: 'Audio',
   'core-shaders': 'Core Shaders',
 };
 
@@ -239,48 +239,48 @@ export const CATEGORIES_BY_TYPE: Record<
   Array<{ id: string; label: string }>
 > = {
   mod: [
-    { id: '', label: 'ทุกหมวดหมู่' },
-    { id: 'optimization', label: 'Optimization (เพิ่ม FPS)' },
-    { id: 'utility', label: 'Utility (อรรถประโยชน์)' },
-    { id: 'technology', label: 'Technology (เทคโนโลยี)' },
-    { id: 'magic', label: 'Magic (เวทมนตร์)' },
-    { id: 'adventure', label: 'Adventure (ผจญภัย)' },
+    { id: '', label: 'ทุกหมวด' },
+    { id: 'optimization', label: 'Optimization' },
+    { id: 'utility', label: 'Utility' },
+    { id: 'technology', label: 'Technology' },
+    { id: 'magic', label: 'Magic' },
+    { id: 'adventure', label: 'Adventure' },
     { id: 'worldgen', label: 'World Generation' },
-    { id: 'storage', label: 'Storage (จัดเก็บของ)' },
+    { id: 'storage', label: 'Storage' },
     { id: 'library', label: 'Library / API' },
-    { id: 'decoration', label: 'Decoration (ตกแต่ง)' },
+    { id: 'decoration', label: 'Decoration' },
     { id: 'management', label: 'Server Management' },
   ],
   plugin: [
-    { id: '', label: 'ทุกหมวดหมู่' },
+    { id: '', label: 'ทุกหมวด' },
     { id: 'management', label: 'Server Management' },
-    { id: 'utility', label: 'Utility (อรรถประโยชน์)' },
-    { id: 'economy', label: 'Economy (เศรษฐกิจ)' },
+    { id: 'utility', label: 'Utility' },
+    { id: 'economy', label: 'Economy' },
     { id: 'optimization', label: 'Optimization' },
     { id: 'minigame', label: 'Minigame' },
     { id: 'worldgen', label: 'World Generation' },
     { id: 'chat', label: 'Chat & Social' },
   ],
   modpack: [
-    { id: '', label: 'ทุกหมวดหมู่' },
+    { id: '', label: 'ทุกหมวด' },
     { id: 'optimization', label: 'Optimization' },
-    { id: 'adventure', label: 'Adventure (ผจญภัย)' },
-    { id: 'technology', label: 'Technology (เทคโนโลยี)' },
-    { id: 'magic', label: 'Magic (เวทมนตร์)' },
-    { id: 'quests', label: 'Quests (เควส)' },
-    { id: 'lightweight', label: 'Lightweight (เบาเครื่อง)' },
+    { id: 'adventure', label: 'Adventure' },
+    { id: 'technology', label: 'Technology' },
+    { id: 'magic', label: 'Magic' },
+    { id: 'quests', label: 'Quests' },
+    { id: 'lightweight', label: 'Lightweight' },
     { id: 'multiplayer', label: 'Multiplayer' },
   ],
   datapack: [
-    { id: '', label: 'ทุกหมวดหมู่' },
+    { id: '', label: 'ทุกหมวด' },
     { id: 'worldgen', label: 'World Generation' },
-    { id: 'adventure', label: 'Adventure (ผจญภัย)' },
+    { id: 'adventure', label: 'Adventure' },
     { id: 'game-mechanics', label: 'Game Mechanics' },
     { id: 'utility', label: 'Utility' },
     { id: 'optimization', label: 'Optimization' },
   ],
   resourcepack: [
-    { id: '', label: 'ทุกหมวดหมู่' },
+    { id: '', label: 'ทุกหมวด' },
     { id: 'vanilla-like', label: 'Vanilla-like' },
     { id: 'realistic', label: 'Realistic' },
     { id: 'simplistic', label: 'Simplistic' },
@@ -387,7 +387,7 @@ const LOADER_BADGE_MAP: Record<string, string> = {
   forge: 'bg-orange-500/15 text-orange-300 border-orange-500/35',
   neoforge: 'bg-rose-500/15 text-rose-300 border-rose-500/35',
   quilt: 'bg-purple-500/15 text-purple-300 border-purple-500/35',
-  paper: 'bg-sky-500/15 text-sky-300 border-sky-500/35',
+  paper: 'bg-blue-500/15 text-blue-300 border-blue-500/35',
   purpur: 'bg-indigo-500/15 text-indigo-300 border-indigo-500/35',
   spigot: 'bg-lime-500/15 text-lime-300 border-lime-500/35',
   bukkit: 'bg-emerald-500/15 text-emerald-300 border-emerald-500/35',
@@ -398,7 +398,7 @@ const LOADER_BADGE_MAP: Record<string, string> = {
 export function getLoaderBadgeClass(loader: string): string {
   return (
     LOADER_BADGE_MAP[String(loader || '').trim().toLowerCase()] ||
-    'bg-slate-800/80 text-slate-300 border-slate-700'
+    'bg-slate-800/80 text-slate-300 border-[var(--border-default)]'
   );
 }
 
@@ -464,7 +464,7 @@ export function getEnvironmentBadge(
   }
   return {
     label: 'Universal',
-    className: 'bg-slate-800 text-slate-300 border-slate-700',
+    className: 'bg-slate-800 text-slate-300 border-[var(--border-default)]',
     isClientWarning: false,
   };
 }
@@ -472,8 +472,8 @@ export function getEnvironmentBadge(
 export function formatSideLabel(value?: string | null): string {
   const v = String(value || '').toLowerCase();
   if (v === 'required') return 'จำเป็น';
-  if (v === 'optional') return 'เสริม (Optional)';
-  if (v === 'unsupported') return 'ไม่รองรับ (Unsupported)';
+  if (v === 'optional') return 'Optional';
+  if (v === 'unsupported') return 'ไม่รองรับ';
   return 'ไม่ระบุ';
 }
 

@@ -23,6 +23,7 @@ export function resolveAppRoot(): string {
 
 export interface DashboardConfig {
   password: string;
+  ownerUsername?: string;
   serversPath: string;
   dataDir: string;
   distDir: string;
@@ -40,6 +41,8 @@ export interface DashboardConfig {
   setupRequired?: boolean;
   compiledBinary?: boolean;
   nodeName?: string;
+  discoveryEnabled?: boolean;
+  discoveryPort?: number;
 }
 
 export interface ResolvedDashboardConfig extends DashboardConfig {
@@ -47,7 +50,10 @@ export interface ResolvedDashboardConfig extends DashboardConfig {
   envPath: string;
   setupRequired: boolean;
   compiledBinary: boolean;
+  ownerUsername: string;
   nodeName: string;
+  discoveryEnabled: boolean;
+  discoveryPort: number;
 }
 
 export interface ConfigOverrides {
@@ -57,7 +63,10 @@ export interface ConfigOverrides {
   appRoot?: string;
   envPath?: string;
   compiledBinary?: boolean;
+  ownerUsername?: string;
   nodeName?: string;
+  discoveryEnabled?: boolean;
+  discoveryPort?: number;
   password?: string;
   serversPath?: string;
   dataDir?: string;
@@ -298,13 +307,39 @@ export function createConfig(
     overrides.remoteNodeToken ?? readEnv('REMOTE_NODE_TOKEN') ?? '',
   ).trim();
 
+  const ownerUsername =
+    String(
+      overrides.ownerUsername ?? readEnv('OWNER_USERNAME') ?? 'owner',
+    )
+      .replace(/[\r\n\0\x00-\x1f\x7f]/g, '')
+      .trim() || 'owner';
+
   const nodeName =
     String(
       overrides.nodeName ?? readEnv('NODE_NAME') ?? os.hostname(),
     ).trim() || 'mc-node';
 
+  const rawDiscoveryPort =
+    overrides.discoveryPort ?? readEnv('DISCOVERY_PORT') ?? 3091;
+  const discoveryPort = Number(rawDiscoveryPort);
+  if (
+    !Number.isInteger(discoveryPort) ||
+    discoveryPort < 1 ||
+    discoveryPort > 65535
+  ) {
+    throw new Error(`Invalid DISCOVERY_PORT value: ${rawDiscoveryPort}`);
+  }
+
+  const discoveryEnabled =
+    overrides.discoveryEnabled !== undefined
+      ? Boolean(overrides.discoveryEnabled)
+      : isolatedEnv
+        ? false
+        : readEnv('DISCOVERY_ENABLED') !== '0';
+
   return {
     password,
+    ownerUsername,
     serversPath,
     dataDir,
     distDir,
@@ -324,5 +359,7 @@ export function createConfig(
     setupRequired,
     compiledBinary,
     nodeName,
+    discoveryEnabled,
+    discoveryPort,
   };
 }

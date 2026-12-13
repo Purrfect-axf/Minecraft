@@ -2,10 +2,12 @@ import React, { useEffect, useState } from 'react';
 import { parsePairingCode } from '../../../shared/pairing.ts';
 import type {
   AutoRegisterStatus,
-  DashboardUpdateApplyResult,
-  DashboardUpdateStatus,
+  DiscoveredPeer,
+  IncomingPairRequest,
   LocalNodeTokenStatus,
+  OutgoingPairSession,
   OwnerInviteInfo,
+  PairedControllerSummary,
   RemoteNodeSummary,
 } from '../../../shared/types.ts';
 import {
@@ -28,26 +30,71 @@ function formatThaiDateTime(iso: string | null): string {
   return d.toLocaleString('th-TH');
 }
 
-function formatMegabytes(bytes: number | null | undefined): string | null {
-  if (!bytes || !Number.isFinite(bytes) || bytes <= 0) return null;
-  return `${(bytes / (1024 * 1024)).toFixed(1)} MB`;
+function getSecondsLeft(expiresAt: string, nowMs: number): number {
+  const exp = new Date(expiresAt).getTime();
+  if (Number.isNaN(exp)) return 0;
+  return Math.max(0, Math.ceil((exp - nowMs) / 1000));
+}
+
+function normalizeManualBaseUrl(raw: string): string {
+  const clean = raw.trim().replace(/\/+$/, '');
+  if (!clean) return '';
+  if (/^https?:\/\//i.test(clean)) return clean;
+  return `http://${clean}`;
 }
 
 export function RemoteNodesView({
   activeNodeId,
   externalNodes,
+  discoveredPeers = [],
+  incomingPairRequests = [],
+  outgoingPairSessions = [],
+  pairingOpen = true,
+  pairedControllers = [],
   onSelectNode,
   onNodesUpdated,
+  onRefreshDiscoveryAndPair,
+  onInitiatePairing,
+  onCancelOutgoingPair,
+  onTogglePairingOpen,
+  onApprovePairRequest,
+  onRejectPairRequest,
+  onRevokeController,
   onConfirm,
   onToast,
 }: {
   activeNodeId: string;
   externalNodes?: RemoteNodeSummary[];
+  discoveredPeers?: DiscoveredPeer[];
+  incomingPairRequests?: IncomingPairRequest[];
+  outgoingPairSessions?: OutgoingPairSession[];
+  pairingOpen?: boolean;
+  pairedControllers?: PairedControllerSummary[];
   onSelectNode: (nodeId: string) => void;
   onNodesUpdated?: (nodes: RemoteNodeSummary[]) => void;
+  onRefreshDiscoveryAndPair?: () => Promise<void>;
+  onInitiatePairing?: (payload: {
+    baseUrl: string;
+    name?: string;
+    machineId?: string;
+  }) => Promise<void>;
+  onCancelOutgoingPair?: (sessionId: string) => Promise<void>;
+  onTogglePairingOpen?: (open: boolean) => Promise<void>;
+  onApprovePairRequest?: (requestId: string) => Promise<void>;
+  onRejectPairRequest?: (requestId: string) => Promise<void>;
+  onRevokeController?: (controllerId: string) => Promise<void>;
   onConfirm: (req: ConfirmDialogRequest) => Promise<ConfirmDialogResult>;
   onToast: (kind: 'success' | 'error' | 'warning' | 'info', msg: string) => void;
 }) {
+  const [nowMs, setNowMs] = useState(() => Date.now());
+  const [discoveryRefreshing, setDiscoveryRefreshing] = useState(false);
+  const [pairingTargetKey, setPairingTargetKey] = useState<string | null>(null);
+  const [manualPairAddress, setManualPairAddress] = useState('');
+  const [manualPairPending, setManualPairPending] = useState(false);
+  const [togglingPairingOpen, setTogglingPairingOpen] = useState(false);
+  const [busyIncomingId, setBusyIncomingId] = useState<string | null>(null);
+  const [busyControllerId, setBusyControllerId] = useState<string | null>(null);
+
   const [inviteInfo, setInviteInfo] = useState<OwnerInviteInfo | null>(null);
   const [inviteLoading, setInviteLoading] = useState(false);
   const [inviteBusy, setInviteBusy] = useState(false);
@@ -85,14 +132,18 @@ export function RemoteNodesView({
   const [editToken, setEditToken] = useState('');
   const [savingEdit, setSavingEdit] = useState(false);
 
-  const [updateStatus, setUpdateStatus] = useState<DashboardUpdateStatus | null>(null);
-  const [updateLoading, setUpdateLoading] = useState(false);
-  const [updateChecking, setUpdateChecking] = useState(false);
-  const [updateApplying, setUpdateApplying] = useState(false);
-  const [updateResult, setUpdateResult] = useState<DashboardUpdateApplyResult | null>(
-    null,
-  );
-  const [updateActionError, setUpdateActionError] = useState('');
+  const hasLiveCountdown =
+    incomingPairRequests.some((r) => r.status === 'pending') ||
+    outgoingPairSessions.some((s) => s.status === 'pending');
+
+  useEffect(() => {
+    if (!hasLiveCountdown) return;
+    setNowMs(Date.now());
+    const timer = setInterval(() => {
+      setNowMs(Date.now());
+    }, 1000);
+    return () => clearInterval(timer);
+  }, [hasLiveCountdown]);
 
   const loadInviteInfo = async () => {
     setInviteLoading(true);
@@ -148,6 +199,7 @@ export function RemoteNodesView({
   };
 
   useEffect(() => {
+    void onRefreshDiscoveryAndPair?.();
     void loadInviteInfo();
     void loadAutoRegStatus();
     void loadTokenStatus();
@@ -165,98 +217,88 @@ export function RemoteNodesView({
     });
   }, [externalNodes]);
 
-  const loadUpdateStatus = async (fetchRemote = false) => {
-    if (fetchRemote) {
-      setUpdateChecking(true);
-    } else {
-      setUpdateLoading(true);
-    }
-    setUpdateActionError('');
+  const handleRefreshDiscovery = async () => {
+    if (!onRefreshDiscoveryAndPair) return;
+    setDiscoveryRefreshing(true);
     try {
-      const res = await apiGet<{ status: DashboardUpdateStatus }>(
-        `/api/update/status${fetchRemote ? '?fetch=1' : ''}`,
-      );
-      setUpdateStatus(res.status);
-      if (fetchRemote) {
-        if (res.status.error) {
-          onToast('warning', res.status.error);
-        } else if (res.status.updateAvailable) {
-          onToast(
-            'info',
-            res.status.mode === 'release'
-              ? `พบเวอร์ชันใหม่ ${res.status.latestVersion || ''} บน GitHub Releases`
-              : `พบอัปเดตใหม่ ${res.status.behindCount} commit (${res.status.remoteCommit || ''})`,
-          );
-        } else {
-          onToast('success', 'แดชบอร์ดเครื่องนี้เป็นเวอร์ชันล่าสุดแล้ว');
-        }
-      }
-    } catch (err) {
-      const msg = (err as Error).message;
-      setUpdateActionError(msg);
-      if (fetchRemote) {
-        onToast('error', msg);
-      }
+      await onRefreshDiscoveryAndPair();
     } finally {
-      setUpdateLoading(false);
-      setUpdateChecking(false);
+      setDiscoveryRefreshing(false);
     }
   };
 
-  useEffect(() => {
-    setUpdateStatus(null);
-    setUpdateResult(null);
-    setUpdateActionError('');
-    void loadUpdateStatus(false);
-  }, [activeNodeId]);
-
-  const handleApplyUpdate = async () => {
-    if (!updateStatus) return;
-    const activeTargetNode =
-      activeNodeId === 'local'
-        ? 'เครื่องนี้ (Local)'
-        : nodes.find((n) => n.id === activeNodeId)?.name || activeNodeId;
-    const hasRunning = updateStatus.activeServers.length > 0;
-    const isReleaseMode = updateStatus.mode === 'release';
-    const confirmRes = await onConfirm({
-      title: `อัปเดตและรีสตาร์ตแดชบอร์ดบน "${activeTargetNode}"?`,
-      description: isReleaseMode
-        ? hasRunning
-          ? `คำเตือน: พบเซิร์ฟเวอร์กำลังรันอยู่ (${updateStatus.activeServers.join(', ')}) — ตัวเซิร์ฟเวอร์ Minecraft จะไม่ถูกปิด แต่ตัวโปรแกรม Dashboard จะดาวน์โหลด ${updateStatus.latestVersion || 'เวอร์ชันใหม่'}, ตรวจ SHA-256 และรีสตาร์ตตัวเองชั่วคราว ~5-10 วินาที ยืนยันอัปเดตขณะรันหรือไม่?`
-          : `ระบบจะดาวน์โหลดไฟล์ .exe เวอร์ชัน ${updateStatus.latestVersion || 'ใหม่'}, ตรวจความถูกต้องด้วย SHA-256 แล้วสลับไฟล์และรีสตาร์ตโปรแกรมให้อัตโนมัติ`
-        : hasRunning
-          ? `คำเตือน: พบเซิร์ฟเวอร์กำลังรันอยู่ (${updateStatus.activeServers.join(', ')}) — ตัวเซิร์ฟเวอร์ Minecraft จะไม่ถูกปิด แต่หน้าเว็บ Dashboard จะรีสตาร์ตและตัดการเชื่อมต่อชั่วคราว ~5-10 วินาที ยืนยันอัปเดตขณะรันหรือไม่?`
-          : `ระบบจะดึงโค้ดใหม่ ${updateStatus.behindCount} commit (${updateStatus.remoteCommit || ''}), Build หน้าเว็บใหม่ และรีสตาร์ต Dashboard อัตโนมัติ (ใช้เวลาประมาณ 5-15 วินาที)`,
-      confirmLabel: hasRunning ? 'ยืนยันอัปเดตขณะรัน' : 'อัปเดตและรีสตาร์ต',
-      variant: 'warning',
-    });
-    if (!confirmRes.confirmed) return;
-
-    setUpdateApplying(true);
-    setUpdateActionError('');
+  const handleRequestPeerPair = async (peer: DiscoveredPeer) => {
+    if (!onInitiatePairing) return;
+    setPairingTargetKey(peer.machineId);
     try {
-      const res = await apiPost<{ result: DashboardUpdateApplyResult }>(
-        '/api/update/apply',
-        {
-          allowWhileRunning: hasRunning,
-          restart: true,
-        },
-      );
-      setUpdateResult(res.result);
-      onToast('success', res.result.message);
-      if (res.result.restarting) {
-        setTimeout(() => {
-          void loadUpdateStatus(false);
-        }, 4500);
-      } else {
-        await loadUpdateStatus(false);
-      }
-    } catch (err) {
-      const msg = (err as Error).message;
-      setUpdateActionError(msg);
-      onToast('error', msg);
+      await onInitiatePairing({
+        baseUrl: peer.baseUrl,
+        name: peer.name,
+        machineId: peer.machineId,
+      });
     } finally {
-      setUpdateApplying(false);
+      setPairingTargetKey(null);
+    }
+  };
+
+  const handleManualPairSubmit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!onInitiatePairing) return;
+    const baseUrl = normalizeManualBaseUrl(manualPairAddress);
+    if (!baseUrl) {
+      onToast('error', 'กรุณากรอก IP:Port หรือ URL ของเครื่องลูก');
+      return;
+    }
+    setManualPairPending(true);
+    try {
+      await onInitiatePairing({ baseUrl });
+      setManualPairAddress('');
+    } finally {
+      setManualPairPending(false);
+    }
+  };
+
+  const handleTogglePairing = async () => {
+    if (!onTogglePairingOpen) return;
+    setTogglingPairingOpen(true);
+    try {
+      await onTogglePairingOpen(!pairingOpen);
+    } finally {
+      setTogglingPairingOpen(false);
+    }
+  };
+
+  const handleIncomingAction = async (
+    requestId: string,
+    action: 'approve' | 'reject',
+  ) => {
+    setBusyIncomingId(requestId);
+    try {
+      if (action === 'approve') {
+        await onApprovePairRequest?.(requestId);
+      } else {
+        await onRejectPairRequest?.(requestId);
+      }
+    } finally {
+      setBusyIncomingId(null);
+    }
+  };
+
+  const handleRevoke = async (controller: PairedControllerSummary) => {
+    if (!onRevokeController) return;
+    const res = await onConfirm({
+      title: `ยกเลิกสิทธิ์เครื่อง "${controller.ownerName}"?`,
+      description: `เครื่อง "${controller.ownerName}" จะไม่สามารถควบคุมเครื่องนี้ได้อีกจนกว่าจะขอเชื่อมต่อใหม่`,
+      confirmLabel: 'ยกเลิกสิทธิ์',
+      variant: 'danger',
+    });
+    if (!res.confirmed) return;
+
+    setBusyControllerId(controller.id);
+    try {
+      await onRevokeController(controller.id);
+    } finally {
+      setBusyControllerId(null);
     }
   };
 
@@ -550,6 +592,10 @@ export function RemoteNodesView({
     }
   };
 
+  const activeIncoming = incomingPairRequests.filter(
+    (req) => req.status === 'pending' && getSecondsLeft(req.expiresAt, nowMs) > 0,
+  );
+
   return (
     <div className="space-y-4">
       {activeNodeId !== 'local' ? (
@@ -557,8 +603,7 @@ export function RemoteNodesView({
           <div className="flex items-center gap-2 text-xs sm:text-sm text-amber-200">
             <Icons.Globe size={16} className="text-amber-300 shrink-0" />
             <span>
-              หน้านี้กำลังตั้งค่ารายชื่อเครื่องลูกที่บันทึกไว้ใน{' '}
-              <strong>เครื่องหลักนี้ (Local)</strong> เสมอ
+              หน้านี้ตั้งค่าเครื่องลูกของ <strong>เครื่องนี้</strong>
             </span>
           </div>
           <TactileButton
@@ -567,290 +612,227 @@ export function RemoteNodesView({
             onClick={() => onSelectNode('local')}
           >
             <Icons.ArrowLeftRight size={13} />
-            <span>สลับกลับเครื่องนี้ (Local)</span>
+            <span>กลับเครื่องนี้</span>
           </TactileButton>
         </div>
       ) : null}
 
-      {/* Box 0: Zero-Config Friend Invite */}
-      <section className="panel space-y-4 border-sky-500/35">
-        <div className="flex flex-wrap items-start justify-between gap-3">
-          <div className="space-y-1">
-            <h2 className="text-base font-semibold m-0 flex items-center gap-2">
-              <Icons.Sparkles size={17} className="text-sky-400" />
-              <span>0. ชวนเพื่อนเชื่อมต่ออัตโนมัติ (Zero-Config)</span>
-            </h2>
-            <p className="text-xs text-slate-400 m-0">
-              ดาวน์โหลดไฟล์ <code className="font-mono text-slate-200">owner-invite.json</code> ส่งให้เพื่อนวางคู่กับโปรแกรม — พอเพื่อนเปิดใช้งานครั้งแรก เครื่องเพื่อนจะโผล่ในรายชื่อด้านล่างทันที
-            </p>
-          </div>
+      {/* Card 1: Auto-Discovery & One-Click Pairing */}
+      <section className="panel space-y-4 border-blue-500/35">
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <h2 className="text-base font-semibold m-0 flex items-center gap-2">
+            <Icons.Sparkles size={17} className="text-blue-400" />
+            <span>เครื่องในวง LAN / Radmin</span>
+          </h2>
 
-          <div className="flex items-center gap-2">
-            {inviteLoading && !inviteInfo ? (
-              <span className="text-xs text-slate-400">กำลังโหลด...</span>
-            ) : inviteInfo?.enabled ? (
-              <span className="px-2.5 py-1 rounded-full text-xs font-medium border bg-emerald-500/15 text-emerald-300 border-emerald-500/35">
-                เปิดรับเครื่องใหม่อัตโนมัติ
-              </span>
-            ) : (
-              <span className="px-2.5 py-1 rounded-full text-xs font-medium border bg-slate-800 text-slate-400 border-slate-700">
-                ปิดรับชั่วคราว
-              </span>
-            )}
-          </div>
+          <TactileButton
+            type="button"
+            className="btn btn-xs btn-secondary"
+            disabled={discoveryRefreshing}
+            onClick={() => void handleRefreshDiscovery()}
+          >
+            <Icons.Refresh
+              size={13}
+              className={discoveryRefreshing ? 'animate-spin' : ''}
+            />
+            <span>รีเฟรช</span>
+          </TactileButton>
         </div>
 
-        {inviteInfo ? (
-          <div className="space-y-3">
-            <div className="text-xs text-slate-400 flex flex-wrap items-center gap-x-4 gap-y-1">
-              <span>
-                ที่อยู่เครื่องหลักนี้:{' '}
-                <code className="font-mono text-slate-200">{inviteInfo.ownerUrl}</code>
-              </span>
-              <span>
-                อัปเดตล่าสุด:{' '}
-                <span className="text-slate-300">
-                  {formatThaiDateTime(inviteInfo.updatedAt)}
-                </span>
-              </span>
-            </div>
-
-            <div className="flex flex-wrap items-center gap-2">
-              <TactileButton
-                type="button"
-                className="btn btn-sm btn-primary"
-                disabled={inviteBusy}
-                onClick={handleDownloadInviteFile}
-              >
-                <Icons.Download size={14} />
-                <span>ดาวน์โหลดไฟล์ owner-invite.json</span>
-              </TactileButton>
-
-              <TactileButton
-                type="button"
-                className="btn btn-sm btn-secondary"
-                disabled={inviteBusy}
-                onClick={() => void handleCopyText(inviteInfo.inviteCode, 'โค้ดเชิญ 1 บรรทัด')}
-              >
-                <Icons.Copy size={14} />
-                <span>คัดลอกโค้ดเชิญ 1 บรรทัด</span>
-              </TactileButton>
-
-              <TactileButton
-                type="button"
-                className="btn btn-sm btn-secondary"
-                disabled={inviteBusy}
-                onClick={() => setShowInviteCode((v) => !v)}
-              >
-                {showInviteCode ? <Icons.EyeOff size={14} /> : <Icons.Eye size={14} />}
-                <span>{showInviteCode ? 'ซ่อนโค้ด' : 'ดูโค้ด'}</span>
-              </TactileButton>
-
-              <TactileButton
-                type="button"
-                className="btn btn-sm btn-secondary"
-                disabled={inviteBusy}
-                onClick={() => void handleToggleInvite()}
-              >
-                <span>{inviteInfo.enabled ? 'พักการรับเชิญ' : 'เปิดรับเชิญ'}</span>
-              </TactileButton>
-
-              <TactileButton
-                type="button"
-                className="btn btn-sm btn-warning"
-                disabled={inviteBusy}
-                onClick={() => void handleRotateInvite()}
-              >
-                <Icons.RotateCw size={14} />
-                <span>รีเซ็ตรหัสเชิญ</span>
-              </TactileButton>
-            </div>
-
-            {showInviteCode ? (
-              <input
-                type="text"
-                readOnly
-                value={inviteInfo.inviteCode}
-                aria-label="Owner Invite Code"
-                className="field-input w-full font-mono text-xs"
-              />
-            ) : null}
+        {discoveredPeers.length === 0 ? (
+          <div className="rounded-xl border border-dashed border-slate-700/80 p-5 text-center text-xs text-slate-400">
+            ยังไม่พบเครื่องอื่นในวง LAN / Radmin
           </div>
-        ) : null}
-      </section>
+        ) : (
+          <div className="space-y-2">
+            {discoveredPeers.map((peer) => {
+              const isRequesting = pairingTargetKey === peer.machineId;
+              const pendingSession = outgoingPairSessions.find(
+                (s) =>
+                  s.status === 'pending' &&
+                  (s.peerMachineId === peer.machineId || s.baseUrl === peer.baseUrl),
+              );
 
-      {/* Box 1: Local Node Token */}
-      <section className="panel space-y-4">
-        <div className="flex flex-wrap items-start justify-between gap-3">
-          <div className="space-y-1">
-            <h2 className="text-base font-semibold m-0 flex items-center gap-2">
-              <Icons.Key size={17} className="text-emerald-400" />
-              <span>1. เปิดรับการควบคุมจากเครื่องหลักอื่น (Local Node Token)</span>
-            </h2>
-            <p className="text-xs text-slate-400 m-0">
-              ใช้สำหรับเครื่องนี้หากต้องการเป็น <strong>เครื่องลูก</strong> ให้{' '}
-              Dashboard เครื่องหลักของ Owner อีกเครื่องเข้ามาจัดการผ่าน Radmin VPN / LAN / Tailscale
-            </p>
-          </div>
-
-          <div className="flex items-center gap-2">
-            {tokenLoading ? (
-              <span className="text-xs text-slate-400">กำลังโหลด...</span>
-            ) : tokenStatus?.enabled ? (
-              <span className="px-2.5 py-1 rounded-full text-xs font-medium border bg-emerald-500/15 text-emerald-300 border-emerald-500/35">
-                {tokenStatus.fromEnv
-                  ? 'เปิดใช้งานอยู่ (.env REMOTE_NODE_TOKEN)'
-                  : 'เปิดใช้งานอยู่'}
-              </span>
-            ) : (
-              <span className="px-2.5 py-1 rounded-full text-xs font-medium border bg-slate-800 text-slate-400 border-slate-700">
-                ปิดอยู่ / ยังไม่ตั้ง Token
-              </span>
-            )}
-          </div>
-        </div>
-
-        <div className="flex flex-wrap items-center justify-between gap-3 pt-1">
-          <div className="text-xs text-slate-400 space-y-1">
-            <div>
-              อัปเดตล่าสุด:{' '}
-              <span className="text-slate-300">
-                {formatThaiDateTime(tokenStatus?.updatedAt ?? null)}
-              </span>
-            </div>
-            {autoRegStatus && autoRegStatus.state !== 'idle' ? (
-              <div className="flex flex-wrap items-center gap-1.5">
-                {autoRegStatus.state === 'registered' ? (
-                  <span className="px-2 py-0.5 rounded-full text-[11px] bg-emerald-500/15 text-emerald-300 border border-emerald-500/35">
-                    เชื่อมอัตโนมัติกับเครื่องหลัก &quot;
-                    {autoRegStatus.ownerName || autoRegStatus.ownerUrl}
-                    &quot; แล้ว ({formatThaiDateTime(autoRegStatus.registeredAt)})
-                  </span>
-                ) : (
-                  <span className="px-2 py-0.5 rounded-full text-[11px] bg-amber-500/15 text-amber-200 border border-amber-500/35">
-                    กำลังรอเชื่อมเครื่องหลัก &quot;
-                    {autoRegStatus.ownerName || autoRegStatus.ownerUrl}
-                    &quot; (ลองแล้ว {autoRegStatus.attempts} ครั้ง)
-                    {autoRegStatus.lastError ? ` • ${autoRegStatus.lastError}` : ''}
-                  </span>
-                )}
-              </div>
-            ) : null}
-            <div>
-              คำแนะนำ: Token นี้มีสิทธิ์ระดับ Owner โปรดส่งให้เครื่องหลักผ่านช่องทางปลอดภัยเท่านั้น
-            </div>
-          </div>
-
-          <div className="flex flex-wrap items-center gap-2">
-            <TactileButton
-              type="button"
-              className="btn btn-sm btn-primary"
-              disabled={tokenBusy}
-              onClick={() => void handleRotateLocalToken()}
-            >
-              <Icons.RotateCw size={14} />
-              <span>
-                {tokenBusy
-                  ? 'กำลังสร้าง...'
-                  : tokenStatus?.configured
-                    ? 'รีเซ็ต / สร้าง Token ใหม่'
-                    : 'สร้าง Node Token'}
-              </span>
-            </TactileButton>
-
-            {tokenStatus?.configured ? (
-              <TactileButton
-                type="button"
-                className="btn btn-sm btn-danger"
-                disabled={tokenBusy}
-                onClick={() => void handleRevokeLocalToken()}
-              >
-                <Icons.Trash size={14} />
-                <span>เพิกถอน Token</span>
-              </TactileButton>
-            ) : null}
-          </div>
-        </div>
-
-        {revealedToken ? (
-          <div className="rounded-xl border border-amber-500/40 bg-amber-950/25 p-3.5 space-y-2.5">
-            <div className="flex items-start gap-2 text-xs text-amber-200">
-              <Icons.AlertTriangle
-                size={15}
-                className="text-amber-300 shrink-0 mt-0.5"
-              />
-              <span>
-                <strong>คัดลอก Token ด้านล่างเก็บไว้ทันที</strong> — ระบบจะแสดงให้เห็นเพียงครั้งนี้ครั้งเดียวเท่านั้นเพื่อความปลอดภัย
-              </span>
-            </div>
-
-            <div className="flex flex-wrap items-center gap-2">
-              <input
-                type={showRevealedToken ? 'text' : 'password'}
-                readOnly
-                value={revealedToken}
-                aria-label="Local Node Token"
-                className="field-input flex-1 min-w-[220px] font-mono text-xs"
-              />
-              <TactileButton
-                type="button"
-                className="btn btn-xs btn-secondary"
-                onClick={() => setShowRevealedToken((v) => !v)}
-              >
-                {showRevealedToken ? (
-                  <Icons.EyeOff size={14} />
-                ) : (
-                  <Icons.Eye size={14} />
-                )}
-                <span>{showRevealedToken ? 'ซ่อน' : 'แสดง'}</span>
-              </TactileButton>
-              <TactileButton
-                type="button"
-                className="btn btn-xs btn-primary"
-                onClick={() => void handleCopyText(revealedToken, ' Node Token ')}
-              >
-                <Icons.Copy size={14} />
-                <span>คัดลอก Token</span>
-              </TactileButton>
-              {revealedPairingCode ? (
-                <TactileButton
-                  type="button"
-                  className="btn btn-xs btn-primary"
-                  onClick={() =>
-                    void handleCopyText(revealedPairingCode, 'โค้ดเชื่อมต่อ 1 คลิก')
-                  }
+              return (
+                <div
+                  key={peer.machineId}
+                  className="rounded-xl border border-slate-700/70 bg-slate-900/45 p-3 flex flex-wrap items-center justify-between gap-3"
                 >
-                  <Icons.Sparkles size={14} />
-                  <span>คัดลอกโค้ดเชื่อมต่อ 1 คลิก (MCNODE)</span>
-                </TactileButton>
-              ) : null}
-              <TactileButton
-                type="button"
-                className="btn btn-xs btn-secondary"
-                onClick={() => {
-                  setRevealedToken(null);
-                  setRevealedPairingCode(null);
-                }}
-              >
-                <span>ซ่อนกล่องนี้</span>
-              </TactileButton>
+                  <div className="min-w-0 space-y-1">
+                    <div className="flex items-center gap-2 flex-wrap">
+                      <span className="font-semibold text-sm text-slate-100">
+                        {peer.name}
+                      </span>
+                      <span
+                        className={`px-2 py-0.5 rounded-full text-[11px] font-medium border ${
+                          peer.via === 'radmin'
+                            ? 'bg-violet-500/15 text-violet-300 border-violet-500/35'
+                            : 'bg-blue-500/15 text-blue-300 border-blue-500/35'
+                        }`}
+                      >
+                        {peer.via === 'radmin' ? 'Radmin VPN' : 'LAN'}
+                      </span>
+                      {peer.alreadyPaired ? (
+                        <span className="px-2 py-0.5 rounded-full text-[11px] font-medium bg-emerald-500/15 text-emerald-300 border border-emerald-500/35">
+                          เชื่อมแล้ว
+                        </span>
+                      ) : !peer.pairingOpen ? (
+                        <span className="px-2 py-0.5 rounded-full text-[11px] bg-slate-800 text-slate-400 border border-[var(--border-default)]">
+                          ปิดรับการเชื่อมต่อ
+                        </span>
+                      ) : null}
+                    </div>
+                    <div className="text-xs font-mono text-slate-400 tabular-nums">
+                      {peer.ip}:{peer.port}
+                    </div>
+                  </div>
+
+                  <div className="flex items-center gap-2 shrink-0">
+                    {peer.alreadyPaired && peer.pairedNodeId ? (
+                      <TactileButton
+                        type="button"
+                        className="btn btn-xs btn-primary"
+                        disabled={activeNodeId === peer.pairedNodeId}
+                        onClick={() => onSelectNode(peer.pairedNodeId!)}
+                      >
+                        <Icons.ArrowLeftRight size={13} />
+                        <span>
+                          {activeNodeId === peer.pairedNodeId
+                            ? 'กำลังควบคุมอยู่'
+                            : 'สลับไปเครื่องนี้'}
+                        </span>
+                      </TactileButton>
+                    ) : pendingSession ? (
+                      <span className="text-xs text-amber-300 font-medium">
+                        รออนุมัติ (รหัส {pendingSession.confirmCode})
+                      </span>
+                    ) : peer.pairingOpen ? (
+                      <TactileButton
+                        type="button"
+                        className="btn btn-xs btn-primary"
+                        disabled={isRequesting}
+                        onClick={() => void handleRequestPeerPair(peer)}
+                      >
+                        <Icons.Zap size={13} />
+                        <span>{isRequesting ? 'กำลังส่งคำขอ...' : 'ขอเชื่อมต่อ'}</span>
+                      </TactileButton>
+                    ) : null}
+                  </div>
+                </div>
+              );
+            })}
+          </div>
+        )}
+
+        {/* Outgoing Pair Sessions (waiting for peer approval) */}
+        {outgoingPairSessions.length > 0 ? (
+          <div className="space-y-2 pt-1">
+            <div className="text-xs font-semibold text-slate-300">
+              สถานะคำขอเชื่อมต่อที่ส่งออกไป
             </div>
+            {outgoingPairSessions.map((session) => {
+              const secLeft = getSecondsLeft(session.expiresAt, nowMs);
+              return (
+                <div
+                  key={session.sessionId}
+                  className={`rounded-xl border p-3.5 flex flex-wrap items-center justify-between gap-3 ${
+                    session.status === 'pending'
+                      ? 'border-amber-500/45 bg-amber-950/20'
+                      : session.status === 'approved'
+                        ? 'border-emerald-500/45 bg-emerald-950/20'
+                        : 'border-rose-500/40 bg-rose-950/15'
+                  }`}
+                >
+                  <div className="space-y-1 min-w-0">
+                    <div className="flex items-center gap-2 flex-wrap">
+                      <span className="font-semibold text-sm text-slate-100">
+                        {session.peerName}
+                      </span>
+                      <span className="font-mono text-xs text-slate-400">
+                        {session.baseUrl}
+                      </span>
+                    </div>
+                    {session.status === 'pending' ? (
+                      <div className="text-xs text-amber-200">
+                        ให้ &quot;{session.peerName}&quot; กด <strong>อนุญาต</strong> ({secLeft} วิ)
+                      </div>
+                    ) : session.status === 'approved' ? (
+                      <div className="text-xs text-emerald-300">
+                        เชื่อมต่อสำเร็จ
+                      </div>
+                    ) : (
+                      <div className="text-xs text-rose-300">
+                        {session.status === 'rejected'
+                          ? 'อีกฝั่งปฏิเสธ'
+                          : session.status === 'expired'
+                            ? 'หมดเวลา'
+                            : session.error || 'เชื่อมต่อไม่สำเร็จ'}
+                      </div>
+                    )}
+                  </div>
+
+                  <div className="flex items-center gap-3 shrink-0">
+                    {session.status === 'pending' ? (
+                      <div className="px-3 py-1.5 rounded-lg bg-slate-950/80 border border-amber-400/50 text-center">
+                        <div className="text-[10px] uppercase tracking-wider text-amber-300/80">
+                          รหัส
+                        </div>
+                        <div className="text-2xl font-bold font-mono tracking-[0.22em] text-amber-300 tabular-nums">
+                          {session.confirmCode}
+                        </div>
+                      </div>
+                    ) : null}
+
+                    {onCancelOutgoingPair ? (
+                      <TactileButton
+                        type="button"
+                        className="btn btn-xs btn-secondary"
+                        onClick={() => void onCancelOutgoingPair(session.sessionId)}
+                      >
+                        <Icons.X size={13} />
+                        <span>{session.status === 'pending' ? 'ยกเลิก' : 'ปิด'}</span>
+                      </TactileButton>
+                    ) : null}
+                  </div>
+                </div>
+              );
+            })}
           </div>
         ) : null}
+
+        {/* Fallback Manual IP:Port One-Click Pair */}
+        <form
+          onSubmit={(e) => void handleManualPairSubmit(e)}
+          className="rounded-xl border border-slate-700/70 bg-slate-950/40 p-3 flex flex-wrap items-center gap-2"
+        >
+          <span className="text-xs text-slate-300 font-medium shrink-0">
+            เชื่อมด้วย IP:Port:
+          </span>
+          <input
+            type="text"
+            value={manualPairAddress}
+            onChange={(e) => setManualPairAddress(e.target.value)}
+            placeholder="26.88.12.5:3090"
+            className="field-input flex-1 min-w-[200px] text-xs font-mono"
+          />
+          <TactileButton
+            type="submit"
+            className="btn btn-xs btn-primary shrink-0"
+            disabled={manualPairPending}
+          >
+            <Icons.Zap size={13} />
+            <span>{manualPairPending ? 'กำลังส่ง...' : 'ขอเชื่อมต่อ'}</span>
+          </TactileButton>
+        </form>
       </section>
 
-      {/* Box 2: Remote Nodes Management */}
+      {/* Card 2: Paired Remote Nodes List */}
       <section className="panel space-y-4">
         <div className="flex flex-wrap items-center justify-between gap-2">
-          <div>
-            <h2 className="text-base font-semibold m-0 flex items-center gap-2">
-              <Icons.Globe size={17} className="text-sky-400" />
-              <span>2. รายชื่อเครื่องลูกที่เชื่อมต่อได้ (Remote Nodes)</span>
-            </h2>
-            <p className="text-xs text-slate-400 m-0 mt-0.5">
-              Owner สามารถสลับไปควบคุมเซิร์ฟเวอร์บนเครื่องเพื่อนหรือ VPS เครื่องอื่นได้จากหน้านี้หรือ Sidebar
-            </p>
-          </div>
+          <h2 className="text-base font-semibold m-0 flex items-center gap-2">
+            <Icons.Globe size={17} className="text-blue-400" />
+            <span>เครื่องลูกที่เชื่อมแล้ว</span>
+          </h2>
 
           <TactileButton
             type="button"
@@ -862,7 +844,7 @@ export function RemoteNodesView({
               size={13}
               className={nodesLoading ? 'animate-spin' : ''}
             />
-            <span>{nodesLoading ? 'กำลังตรวจ...' : 'ตรวจสถานะทุกเครื่อง'}</span>
+            <span>{nodesLoading ? 'กำลังตรวจ...' : 'ตรวจสถานะ'}</span>
           </TactileButton>
         </div>
 
@@ -879,16 +861,13 @@ export function RemoteNodesView({
             <div className="min-w-0">
               <div className="flex items-center gap-2 flex-wrap">
                 <span className="font-medium text-sm text-slate-100">
-                  เครื่องนี้ (Local)
+                  เครื่องนี้
                 </span>
                 {activeNodeId === 'local' ? (
                   <span className="px-2 py-0.5 rounded-full text-[11px] font-medium bg-emerald-500/20 text-emerald-300 border border-emerald-500/35">
-                    กำลังใช้งานอยู่
+                    ใช้งานอยู่
                   </span>
                 ) : null}
-              </div>
-              <div className="text-xs text-slate-400">
-                เซิร์ฟเวอร์และฐานข้อมูลบนเครื่องที่เปิด Dashboard นี้อยู่โดยตรง
               </div>
             </div>
           </div>
@@ -900,14 +879,14 @@ export function RemoteNodesView({
             onClick={() => onSelectNode('local')}
           >
             <Icons.Check size={13} />
-            <span>{activeNodeId === 'local' ? 'เลือกอยู่แล้ว' : 'สลับมาเครื่องนี้'}</span>
+            <span>{activeNodeId === 'local' ? 'เลือกอยู่' : 'สลับมา'}</span>
           </TactileButton>
         </div>
 
         {/* Remote Nodes List */}
         {nodes.length === 0 ? (
           <div className="rounded-xl border border-dashed border-slate-700/80 p-6 text-center text-xs text-slate-400">
-            ยังไม่มีเครื่องลูกในรายการ — เพิ่มเครื่องลูกใหม่จากฟอร์มด้านล่างเพื่อเริ่มควบคุมข้ามเครื่อง
+            ยังไม่มีเครื่องลูก
           </div>
         ) : (
           <div className="space-y-2.5">
@@ -939,7 +918,7 @@ export function RemoteNodesView({
                           type="url"
                           value={editUrl}
                           onChange={(e) => setEditUrl(e.target.value)}
-                          placeholder="http://26.x.x.x:3090 (IP ของ Radmin VPN)"
+                          placeholder="http://26.x.x.x:3090 (IP ของ Radmin VPN / LAN)"
                           className="field-input text-xs font-mono"
                         />
                         <input
@@ -980,7 +959,7 @@ export function RemoteNodesView({
                           </span>
 
                           {!node.enabled ? (
-                            <span className="px-2 py-0.5 rounded-full text-[11px] bg-slate-800 text-slate-400 border border-slate-700">
+                            <span className="px-2 py-0.5 rounded-full text-[11px] bg-slate-800 text-slate-400 border border-[var(--border-default)]">
                               ปิดใช้งานชั่วคราว
                             </span>
                           ) : node.online === true ? (
@@ -999,7 +978,7 @@ export function RemoteNodesView({
                               ออฟไลน์{node.error ? ` • ${node.error}` : ''}
                             </span>
                           ) : (
-                            <span className="px-2 py-0.5 rounded-full text-[11px] bg-slate-800 text-slate-300 border border-slate-700">
+                            <span className="px-2 py-0.5 rounded-full text-[11px] bg-slate-800 text-slate-300 border border-[var(--border-default)]">
                               รอตรวจสอบ
                             </span>
                           )}
@@ -1075,413 +1054,507 @@ export function RemoteNodesView({
             })}
           </div>
         )}
-
-        {/* Add New Node Form */}
-        <form
-          onSubmit={(e) => void handleCreateNode(e)}
-          className="rounded-xl border border-slate-700/70 bg-slate-950/35 p-3.5 space-y-3"
-        >
-          <div className="text-xs font-semibold text-slate-200 flex items-center gap-1.5">
-            <Icons.Plus size={14} className="text-emerald-400" />
-            <span>เพิ่มเครื่องลูกใหม่</span>
-          </div>
-
-          <div className="rounded-lg border border-sky-500/30 bg-sky-950/15 p-2.5 space-y-1.5">
-            <label className="block text-[11px] font-medium text-sky-200">
-              วางโค้ดเชื่อมต่อจากเพื่อน (MCNODE:v1:...) เพื่อเติมข้อมูลอัตโนมัติ
-            </label>
-            <input
-              type="text"
-              value={pairingInput}
-              onChange={(e) => handlePairingInputChange(e.target.value)}
-              placeholder="วางโค้ด MCNODE:v1:... ที่เพื่อนส่งมา (หรือกรอกเองด้านล่าง)"
-              className="field-input w-full text-xs font-mono"
-            />
-            {pairingNotice ? (
-              <div
-                className={`text-[11px] ${
-                  pairingNotice.kind === 'ok' ? 'text-emerald-300' : 'text-rose-300'
-                }`}
-              >
-                {pairingNotice.text}
-              </div>
-            ) : null}
-          </div>
-
-          <div className="grid grid-cols-1 md:grid-cols-3 gap-2.5">
-            <div>
-              <label className="block text-[11px] text-slate-400 mb-1">
-                ชื่อเครื่องลูก
-              </label>
-              <input
-                type="text"
-                required
-                value={addName}
-                onChange={(e) => setAddName(e.target.value)}
-                placeholder="เช่น เครื่องเพื่อน A / VPS สิงคโปร์"
-                className="field-input w-full text-xs"
-              />
-            </div>
-
-            <div>
-              <label className="block text-[11px] text-slate-400 mb-1">
-                URL เครื่องลูก (IP ของ Radmin VPN / LAN)
-              </label>
-              <input
-                type="url"
-                required
-                value={addUrl}
-                onChange={(e) => setAddUrl(e.target.value)}
-                placeholder="http://26.x.x.x:3090 (IP ของ Radmin VPN)"
-                className="field-input w-full text-xs font-mono"
-              />
-            </div>
-
-            <div>
-              <label className="block text-[11px] text-slate-400 mb-1">
-                Local Node Token ของเครื่องลูก (อย่างน้อย 16 ตัว)
-              </label>
-              <div className="flex items-center gap-1.5">
-                <input
-                  type={showAddToken ? 'text' : 'password'}
-                  required
-                  value={addToken}
-                  onChange={(e) => setAddToken(e.target.value)}
-                  placeholder="วาง Token จากเครื่องลูก"
-                  className="field-input w-full text-xs font-mono"
-                />
-                <TactileButton
-                  type="button"
-                  className="btn btn-xs btn-secondary shrink-0"
-                  aria-label="แสดงหรือซ่อน Token"
-                  onClick={() => setShowAddToken((v) => !v)}
-                >
-                  {showAddToken ? (
-                    <Icons.EyeOff size={14} />
-                  ) : (
-                    <Icons.Eye size={14} />
-                  )}
-                </TactileButton>
-              </div>
-            </div>
-          </div>
-
-          {addError ? (
-            <div className="text-xs text-rose-300 bg-rose-500/10 border border-rose-500/30 rounded-lg px-3 py-2">
-              {addError}
-            </div>
-          ) : null}
-
-          <div className="flex flex-wrap items-center justify-between gap-2">
-            <span className="text-[11px] text-slate-400">
-              ต้องใช้ http:// หรือ https:// และไม่มี query/path ต่อท้าย (เช่น
-              http://26.88.12.5:3090 บน Radmin VPN หรือ http://192.168.1.x:3090)
-            </span>
-            <TactileButton
-              type="submit"
-              className="btn btn-sm btn-primary"
-              disabled={creating}
-            >
-              <Icons.Plus size={14} />
-              <span>{creating ? 'กำลังเพิ่ม...' : 'เพิ่มเครื่องลูก'}</span>
-            </TactileButton>
-          </div>
-        </form>
       </section>
 
-      {/* Box 3: GitHub Auto-Update (works on Local and proxied Remote Node) */}
+      {/* Card 3: Incoming Control Permissions (Peer side) */}
       <section className="panel space-y-4">
-        <div className="flex flex-wrap items-start justify-between gap-3">
-          <div className="space-y-1">
-            <h2 className="text-base font-semibold m-0 flex items-center gap-2">
-              <Icons.ArrowUpCircle size={17} className="text-violet-400" />
-              <span>3. อัปเดตแดชบอร์ดอัตโนมัติ (GitHub Auto-Update)</span>
-            </h2>
-            <p className="text-xs text-slate-400 m-0">
-              เครื่องที่กำลังตรวจสอบ:{' '}
-              <strong className="text-slate-200">
-                {activeNodeId === 'local'
-                  ? 'เครื่องนี้ (Local)'
-                  : nodes.find((n) => n.id === activeNodeId)?.name || activeNodeId}
-              </strong>{' '}
-              — กดสลับเครื่องด้านบนหรือ Sidebar เพื่ออัปเดตเครื่องเพื่อนจากระยะไกลได้ทันที
-            </p>
-          </div>
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <h2 className="text-base font-semibold m-0 flex items-center gap-2">
+            <Icons.Shield size={17} className="text-emerald-400" />
+            <span>สิทธิ์ควบคุมเครื่องนี้</span>
+          </h2>
 
           <TactileButton
             type="button"
-            className="btn btn-xs btn-secondary"
-            disabled={updateChecking || updateApplying || updateLoading}
-            onClick={() => void loadUpdateStatus(true)}
+            className={`btn btn-xs ${pairingOpen ? 'btn-success' : 'btn-secondary'}`}
+            disabled={togglingPairingOpen}
+            onClick={() => void handleTogglePairing()}
           >
-            <Icons.Refresh
-              size={13}
-              className={updateChecking ? 'animate-spin' : ''}
-            />
+            {pairingOpen ? <Icons.Unlock size={13} /> : <Icons.Lock size={13} />}
             <span>
-              {updateChecking
-                ? updateStatus?.mode === 'release'
-                  ? 'กำลังเช็ก GitHub Releases...'
-                  : 'กำลังเช็ก GitHub...'
-                : updateStatus?.mode === 'release'
-                  ? 'เช็กอัปเดตจาก GitHub Releases'
-                  : 'เช็กอัปเดตจาก GitHub'}
+              {pairingOpen ? 'เปิดรับคำขอ' : 'ปิดรับคำขอ'}
             </span>
           </TactileButton>
         </div>
 
-        {updateLoading && !updateStatus ? (
-          <div className="text-xs text-slate-400 py-2">
-            กำลังอ่านสถานะเวอร์ชัน / การอัปเดต...
-          </div>
-        ) : updateStatus ? (
-          <div className="space-y-3">
-            {updateStatus.mode === 'release' ? (
-              <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5 text-xs">
-                <div className="rounded-lg border border-slate-700/70 bg-slate-900/40 p-2.5 space-y-0.5">
-                  <div className="text-slate-400">เวอร์ชันปัจจุบัน</div>
-                  <div className="font-medium text-slate-100">
-                    v{updateStatus.appVersion}
-                  </div>
-                  <div className="text-[11px] text-emerald-300">
-                    โหมด Standalone (.exe)
-                  </div>
-                </div>
-
-                <div className="rounded-lg border border-slate-700/70 bg-slate-900/40 p-2.5 space-y-0.5">
-                  <div className="text-slate-400">เวอร์ชันล่าสุดบน GitHub</div>
-                  <div className="font-mono text-slate-100 truncate">
-                    {updateStatus.latestVersion || 'ยังไม่ได้เช็ก'}
-                  </div>
-                  {updateStatus.remoteCommitDate ? (
-                    <div className="text-[11px] text-slate-400 truncate">
-                      เผยแพร่เมื่อ {formatThaiDateTime(updateStatus.remoteCommitDate)}
-                    </div>
-                  ) : null}
-                </div>
-
-                <div className="rounded-lg border border-slate-700/70 bg-slate-900/40 p-2.5 space-y-0.5">
-                  <div className="text-slate-400">คลัง GitHub Releases</div>
-                  {updateStatus.releaseRepo ? (
-                    <a
-                      href={`https://github.com/${updateStatus.releaseRepo}/releases`}
-                      target="_blank"
-                      rel="noreferrer"
-                      className="font-mono text-sky-300 hover:underline inline-flex items-center gap-1 truncate max-w-full"
-                    >
-                      <span className="truncate">{updateStatus.releaseRepo}</span>
-                      <Icons.ExternalLink size={11} />
-                    </a>
-                  ) : (
-                    <div className="font-mono text-slate-400">-</div>
-                  )}
-                </div>
-              </div>
-            ) : (
-              <>
-                <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5 text-xs">
-                  <div className="rounded-lg border border-slate-700/70 bg-slate-900/40 p-2.5 space-y-0.5">
-                    <div className="text-slate-400">เวอร์ชัน &amp; Branch</div>
-                    <div className="font-medium text-slate-100">
-                      v{updateStatus.appVersion}
-                      {updateStatus.branch ? ` • ${updateStatus.branch}` : ''}
+        {/* Pending Incoming Requests */}
+        {activeIncoming.length > 0 ? (
+          <div className="space-y-2">
+            <div className="text-xs font-semibold text-amber-300">
+              คำขอเชื่อมต่อที่รออนุมัติ ({activeIncoming.length})
+            </div>
+            {activeIncoming.map((req) => {
+              const secLeft = getSecondsLeft(req.expiresAt, nowMs);
+              const isBusy = busyIncomingId === req.requestId;
+              return (
+                <div
+                  key={req.requestId}
+                  className="rounded-xl border border-amber-500/50 bg-amber-950/20 p-3.5 flex flex-wrap items-center justify-between gap-3"
+                >
+                  <div className="space-y-1 min-w-0">
+                    <div className="flex items-center gap-2 flex-wrap">
+                      <span className="font-semibold text-sm text-slate-100">
+                        {req.requesterName}
+                      </span>
+                      <span className="font-mono text-xs text-slate-400">
+                        ({req.requesterIp})
+                      </span>
+                      <span className="text-xs text-amber-300 tabular-nums">
+                        {secLeft} วิ
+                      </span>
                     </div>
                   </div>
 
-                  <div className="rounded-lg border border-slate-700/70 bg-slate-900/40 p-2.5 space-y-0.5">
-                    <div className="text-slate-400">Commit ปัจจุบัน</div>
-                    <div className="font-mono text-slate-100 truncate">
-                      {updateStatus.currentCommit || '-'}
-                      {updateStatus.currentCommitDate
-                        ? ` (${formatThaiDateTime(updateStatus.currentCommitDate)})`
-                        : ''}
-                    </div>
-                    {updateStatus.currentCommitMessage ? (
-                      <div className="text-[11px] text-slate-400 truncate">
-                        {updateStatus.currentCommitMessage}
-                      </div>
-                    ) : null}
-                  </div>
-
-                  <div className="rounded-lg border border-slate-700/70 bg-slate-900/40 p-2.5 space-y-0.5">
-                    <div className="text-slate-400">Remote Repository</div>
-                    <div className="font-mono text-slate-200 truncate">
-                      {updateStatus.remoteUrl || 'ยังไม่ตั้ง origin'}
-                    </div>
-                  </div>
-                </div>
-
-                {!updateStatus.isGitRepo ? (
-                  <div className="rounded-xl border border-amber-500/35 bg-amber-950/20 p-3 text-xs text-amber-200 space-y-1">
-                    <div className="font-medium flex items-center gap-1.5">
-                      <Icons.Info size={14} className="text-amber-300 shrink-0" />
-                      <span>ยังไม่พบประวัติ Git (.git) ในโฟลเดอร์นี้</span>
-                    </div>
-                    <div className="text-amber-100/90">
-                      หากต้องการใช้ Auto-Update จาก GitHub ให้ติดตั้งโปรเจกต์ด้วยคำสั่ง{' '}
-                      <code className="px-1.5 py-0.5 rounded bg-black/30 font-mono">
-                        git clone &lt;GitHub Repo URL&gt;
-                      </code>{' '}
-                      (ดูขั้นตอนเพิ่มเติมในไฟล์ <span className="font-mono">FRIEND-SETUP.md</span>)
-                    </div>
-                  </div>
-                ) : null}
-
-                {updateStatus.dirty ? (
-                  <div className="rounded-xl border border-rose-500/35 bg-rose-950/20 p-3 text-xs text-rose-200 space-y-1">
-                    <div className="font-medium">
-                      พบไฟล์โค้ดที่ถูกแก้ไขค้างไว้ในเครื่อง ({updateStatus.dirtyFiles.length} ไฟล์)
-                    </div>
-                    <div className="font-mono text-[11px] text-rose-200/90 max-h-20 overflow-y-auto">
-                      {updateStatus.dirtyFiles.join(', ')}
-                    </div>
-                    <div className="text-rose-200/80">
-                      กรุณา commit/discard การแก้ไขโค้ดในเครื่องก่อนอัปเดต เพื่อป้องกันข้อมูลหาย
-                    </div>
-                  </div>
-                ) : null}
-              </>
-            )}
-
-            {updateStatus.activeServers.length > 0 ? (
-              <div className="rounded-xl border border-amber-500/35 bg-amber-950/20 p-2.5 text-xs text-amber-200">
-                เซิร์ฟเวอร์ที่กำลังรันอยู่ตอนนี้:{' '}
-                <strong>{updateStatus.activeServers.join(', ')}</strong> (ควรปิดก่อน หรือยืนยันอัปเดตเฉพาะตัว Dashboard)
-              </div>
-            ) : null}
-
-            {updateStatus.error ? (
-              <div className="rounded-xl border border-rose-500/35 bg-rose-950/20 p-2.5 text-xs text-rose-200">
-                {updateStatus.error}
-              </div>
-            ) : null}
-
-            {updateActionError ? (
-              <div className="rounded-xl border border-rose-500/35 bg-rose-950/20 p-2.5 text-xs text-rose-200">
-                {updateActionError}
-              </div>
-            ) : null}
-
-            {updateResult ? (
-              <div className="rounded-xl border border-emerald-500/40 bg-emerald-950/20 p-3 text-xs text-emerald-200 space-y-1">
-                <div className="font-medium">{updateResult.message}</div>
-                {updateResult.steps.length > 0 ? (
-                  <div className="text-[11px] text-emerald-300/90">
-                    {updateResult.steps.join(' -> ')}
-                  </div>
-                ) : null}
-              </div>
-            ) : null}
-
-            {updateStatus.mode === 'release' ? (
-              updateStatus.updateAvailable ? (
-                <div className="rounded-xl border border-violet-500/45 bg-violet-950/20 p-3.5 space-y-3">
-                  <div className="flex flex-wrap items-center justify-between gap-3">
-                    <div className="space-y-1 min-w-0">
-                      <div className="text-xs sm:text-sm font-semibold text-violet-200 flex items-center gap-2 flex-wrap">
-                        <span>พบเวอร์ชันใหม่ {updateStatus.latestVersion}</span>
-                        {formatMegabytes(updateStatus.assetSizeBytes) ? (
-                          <span className="px-2 py-0.5 rounded-full text-[11px] bg-violet-500/20 text-violet-200 border border-violet-400/30">
-                            {formatMegabytes(updateStatus.assetSizeBytes)}
-                          </span>
-                        ) : null}
-                      </div>
-                      <div className="text-xs text-slate-300 flex flex-wrap items-center gap-2">
-                        {updateStatus.assetName ? (
-                          <span className="font-mono text-[11px] text-slate-300">
-                            {updateStatus.assetName}
-                          </span>
-                        ) : null}
-                        {updateStatus.releaseUrl ? (
-                          <a
-                            href={updateStatus.releaseUrl}
-                            target="_blank"
-                            rel="noreferrer"
-                            className="text-sky-300 hover:underline inline-flex items-center gap-1"
-                          >
-                            <span>ดูรายละเอียด Release</span>
-                            <Icons.ExternalLink size={12} />
-                          </a>
-                        ) : null}
+                  <div className="flex items-center gap-2.5 shrink-0">
+                    <div className="px-3 py-1 rounded-lg bg-slate-950/80 border border-amber-400/50 text-center">
+                      <div className="text-[10px] text-amber-300/80">รหัส</div>
+                      <div className="text-xl font-bold font-mono tracking-[0.2em] text-amber-300 tabular-nums">
+                        {req.confirmCode}
                       </div>
                     </div>
-
                     <TactileButton
                       type="button"
-                      className="btn btn-sm btn-primary"
-                      disabled={updateApplying || updateStatus.updating}
-                      onClick={() => void handleApplyUpdate()}
+                      className="btn btn-xs btn-success"
+                      disabled={isBusy}
+                      onClick={() => void handleIncomingAction(req.requestId, 'approve')}
                     >
-                      <Icons.Download size={15} />
-                      <span>
-                        {updateApplying || updateStatus.updating
-                          ? 'กำลังดาวน์โหลดและอัปเดต .exe...'
-                          : 'ดาวน์โหลดและอัปเดต .exe อัตโนมัติ'}
-                      </span>
+                      <Icons.Check size={13} />
+                      <span>อนุญาต</span>
+                    </TactileButton>
+                    <TactileButton
+                      type="button"
+                      className="btn btn-xs btn-danger"
+                      disabled={isBusy}
+                      onClick={() => void handleIncomingAction(req.requestId, 'reject')}
+                    >
+                      <Icons.X size={13} />
+                      <span>ปฏิเสธ</span>
                     </TactileButton>
                   </div>
+                </div>
+              );
+            })}
+          </div>
+        ) : null}
 
-                  {updateStatus.releaseNotes ? (
-                    <div className="rounded-lg border border-slate-700/70 bg-slate-950/50 p-2.5 text-[11px] text-slate-300 whitespace-pre-wrap max-h-28 overflow-y-auto">
-                      {updateStatus.releaseNotes}
+        {/* Paired Controllers List */}
+        <div className="space-y-2">
+          <div className="text-xs font-semibold text-slate-300">
+            เครื่องหลักที่เชื่อมอยู่ ({pairedControllers.length})
+          </div>
+          {pairedControllers.length === 0 ? (
+            <div className="rounded-xl border border-dashed border-slate-700/80 p-4 text-center text-xs text-slate-400">
+              ยังไม่มีเครื่องหลักเชื่อมเข้ามา
+            </div>
+          ) : (
+            <div className="space-y-2">
+              {pairedControllers.map((ctrl) => (
+                <div
+                  key={ctrl.id}
+                  className="rounded-xl border border-slate-700/70 bg-slate-900/40 p-3 flex flex-wrap items-center justify-between gap-3"
+                >
+                  <div className="min-w-0 space-y-0.5">
+                    <div className="font-medium text-sm text-slate-100">
+                      {ctrl.ownerName}
                     </div>
-                  ) : null}
-                </div>
-              ) : updateStatus.latestVersion ? (
-                <div className="text-xs text-emerald-300 flex items-center gap-1.5">
-                  <Icons.Check size={14} />
-                  <span>
-                    เวอร์ชันตรงกับ Release ล่าสุดแล้ว ({updateStatus.latestVersion})
-                  </span>
-                </div>
-              ) : null
-            ) : updateStatus.isGitRepo && updateStatus.gitAvailable ? (
-              updateStatus.updateAvailable ? (
-                <div className="rounded-xl border border-violet-500/45 bg-violet-950/20 p-3.5 flex flex-wrap items-center justify-between gap-3">
-                  <div className="space-y-1 min-w-0">
-                    <div className="text-xs sm:text-sm font-semibold text-violet-200">
-                      มีอัปเดตใหม่กว่า {updateStatus.behindCount} commit (
-                      <span className="font-mono">
-                        {updateStatus.remoteCommit || 'origin'}
-                      </span>
-                      )
+                    <div className="text-[11px] text-slate-400 font-mono truncate">
+                      Machine ID: {ctrl.ownerMachineId} • เชื่อมเมื่อ{' '}
+                      {formatThaiDateTime(ctrl.createdAt)}
                     </div>
-                    {updateStatus.remoteCommitMessage ? (
-                      <div className="text-xs text-slate-300 truncate">
-                        ล่าสุด: {updateStatus.remoteCommitMessage}
-                        {updateStatus.remoteCommitDate
-                          ? ` • ${formatThaiDateTime(updateStatus.remoteCommitDate)}`
-                          : ''}
-                      </div>
-                    ) : null}
                   </div>
 
                   <TactileButton
                     type="button"
-                    className="btn btn-sm btn-primary"
-                    disabled={updateApplying || updateStatus.dirty || updateStatus.updating}
-                    onClick={() => void handleApplyUpdate()}
+                    className="btn btn-xs btn-danger"
+                    disabled={busyControllerId === ctrl.id}
+                    onClick={() => void handleRevoke(ctrl)}
                   >
-                    <Icons.ArrowUpCircle size={15} />
+                    <Icons.Trash size={13} />
                     <span>
-                      {updateApplying || updateStatus.updating
-                        ? 'กำลังอัปเดตและ Build...'
-                        : 'อัปเดตและรีสตาร์ตแดชบอร์ด'}
+                      {busyControllerId === ctrl.id ? 'กำลังยกเลิก...' : 'ยกเลิกสิทธิ์'}
                     </span>
                   </TactileButton>
                 </div>
-              ) : updateStatus.remoteCommit ? (
-                <div className="text-xs text-emerald-300 flex items-center gap-1.5">
-                  <Icons.Check size={14} />
+              ))}
+            </div>
+          )}
+        </div>
+      </section>
+
+      {/* Card 4: Collapsible Advanced Legacy Options */}
+      <details className="panel group">
+        <summary className="cursor-pointer list-none flex items-center justify-between gap-2 text-sm font-semibold text-slate-200 select-none">
+          <span className="flex items-center gap-2">
+            <Icons.Key size={16} className="text-slate-400" />
+            <span>ขั้นสูง (owner-invite.json / Token)</span>
+          </span>
+          <span className="text-xs text-slate-400 group-open:hidden">กาง</span>
+          <span className="text-xs text-slate-400 hidden group-open:inline">พับ</span>
+        </summary>
+
+        <div className="space-y-4 pt-4 mt-4 border-t border-[var(--border-default)]">
+          {/* Zero-Config Friend Invite */}
+          <div className="rounded-xl border border-blue-500/30 bg-slate-950/35 p-4 space-y-3">
+            <div className="flex flex-wrap items-center justify-between gap-3">
+              <h3 className="text-sm font-semibold m-0 flex items-center gap-2">
+                <Icons.Sparkles size={15} className="text-blue-400" />
+                <span>owner-invite.json</span>
+              </h3>
+
+              <div className="flex items-center gap-2">
+                {inviteLoading && !inviteInfo ? (
+                  <span className="text-xs text-slate-400">กำลังโหลด...</span>
+                ) : inviteInfo?.enabled ? (
+                  <span className="px-2.5 py-1 rounded-full text-xs font-medium border bg-emerald-500/15 text-emerald-300 border-emerald-500/35">
+                    เปิดรับเครื่องใหม่อัตโนมัติ
+                  </span>
+                ) : (
+                  <span className="px-2.5 py-1 rounded-full text-xs font-medium border bg-slate-800 text-slate-400 border-[var(--border-default)]">
+                    ปิดรับชั่วคราว
+                  </span>
+                )}
+              </div>
+            </div>
+
+            {inviteInfo ? (
+              <div className="space-y-3">
+                <div className="text-xs text-slate-400 flex flex-wrap items-center gap-x-4 gap-y-1">
                   <span>
-                    เวอร์ชันตรงกับ GitHub ล่าสุดแล้ว ({updateStatus.remoteCommit})
+                    ที่อยู่เครื่องหลักนี้:{' '}
+                    <code className="font-mono text-slate-200">{inviteInfo.ownerUrl}</code>
+                  </span>
+                  <span>
+                    อัปเดตล่าสุด:{' '}
+                    <span className="text-slate-300">
+                      {formatThaiDateTime(inviteInfo.updatedAt)}
+                    </span>
                   </span>
                 </div>
-              ) : null
+
+                <div className="flex flex-wrap items-center gap-2">
+                  <TactileButton
+                    type="button"
+                    className="btn btn-sm btn-primary"
+                    disabled={inviteBusy}
+                    onClick={handleDownloadInviteFile}
+                  >
+                    <Icons.Download size={14} />
+                    <span>ดาวน์โหลดไฟล์ owner-invite.json</span>
+                  </TactileButton>
+
+                  <TactileButton
+                    type="button"
+                    className="btn btn-sm btn-secondary"
+                    disabled={inviteBusy}
+                    onClick={() => void handleCopyText(inviteInfo.inviteCode, 'โค้ดเชิญ 1 บรรทัด')}
+                  >
+                    <Icons.Copy size={14} />
+                    <span>คัดลอกโค้ดเชิญ 1 บรรทัด</span>
+                  </TactileButton>
+
+                  <TactileButton
+                    type="button"
+                    className="btn btn-sm btn-secondary"
+                    disabled={inviteBusy}
+                    onClick={() => setShowInviteCode((v) => !v)}
+                  >
+                    {showInviteCode ? <Icons.EyeOff size={14} /> : <Icons.Eye size={14} />}
+                    <span>{showInviteCode ? 'ซ่อนโค้ด' : 'ดูโค้ด'}</span>
+                  </TactileButton>
+
+                  <TactileButton
+                    type="button"
+                    className="btn btn-sm btn-secondary"
+                    disabled={inviteBusy}
+                    onClick={() => void handleToggleInvite()}
+                  >
+                    <span>{inviteInfo.enabled ? 'พักการรับเชิญ' : 'เปิดรับเชิญ'}</span>
+                  </TactileButton>
+
+                  <TactileButton
+                    type="button"
+                    className="btn btn-sm btn-warning"
+                    disabled={inviteBusy}
+                    onClick={() => void handleRotateInvite()}
+                  >
+                    <Icons.RotateCw size={14} />
+                    <span>รีเซ็ตรหัสเชิญ</span>
+                  </TactileButton>
+                </div>
+
+                {showInviteCode ? (
+                  <input
+                    type="text"
+                    readOnly
+                    value={inviteInfo.inviteCode}
+                    aria-label="Owner Invite Code"
+                    className="field-input w-full font-mono text-xs"
+                  />
+                ) : null}
+              </div>
             ) : null}
           </div>
-        ) : null}
-      </section>
+
+          {/* Local Node Token */}
+          <div className="rounded-xl border border-slate-700/70 bg-slate-950/35 p-4 space-y-3">
+            <div className="flex flex-wrap items-center justify-between gap-3">
+              <h3 className="text-sm font-semibold m-0 flex items-center gap-2">
+                <Icons.Key size={15} className="text-emerald-400" />
+                <span>Local Node Token</span>
+              </h3>
+
+              <div className="flex items-center gap-2">
+                {tokenLoading ? (
+                  <span className="text-xs text-slate-400">กำลังโหลด...</span>
+                ) : tokenStatus?.enabled ? (
+                  <span className="px-2.5 py-1 rounded-full text-xs font-medium border bg-emerald-500/15 text-emerald-300 border-emerald-500/35">
+                    {tokenStatus.fromEnv
+                      ? 'เปิดใช้งานอยู่ (.env REMOTE_NODE_TOKEN)'
+                      : 'เปิดใช้งานอยู่'}
+                  </span>
+                ) : (
+                  <span className="px-2.5 py-1 rounded-full text-xs font-medium border bg-slate-800 text-slate-400 border-[var(--border-default)]">
+                    ปิดอยู่ / ยังไม่ตั้ง Token
+                  </span>
+                )}
+              </div>
+            </div>
+
+            <div className="flex flex-wrap items-center justify-between gap-3 pt-1">
+              <div className="text-xs text-slate-400 space-y-1">
+                <div>
+                  อัปเดตล่าสุด:{' '}
+                  <span className="text-slate-300">
+                    {formatThaiDateTime(tokenStatus?.updatedAt ?? null)}
+                  </span>
+                </div>
+                {autoRegStatus && autoRegStatus.state !== 'idle' ? (
+                  <div className="flex flex-wrap items-center gap-1.5">
+                    {autoRegStatus.state === 'registered' ? (
+                      <span className="px-2 py-0.5 rounded-full text-[11px] bg-emerald-500/15 text-emerald-300 border border-emerald-500/35">
+                        เชื่อมอัตโนมัติกับเครื่องหลัก &quot;
+                        {autoRegStatus.ownerName || autoRegStatus.ownerUrl}
+                        &quot; แล้ว ({formatThaiDateTime(autoRegStatus.registeredAt)})
+                      </span>
+                    ) : (
+                      <span className="px-2 py-0.5 rounded-full text-[11px] bg-amber-500/15 text-amber-200 border border-amber-500/35">
+                        กำลังรอเชื่อมเครื่องหลัก &quot;
+                        {autoRegStatus.ownerName || autoRegStatus.ownerUrl}
+                        &quot; (ลองแล้ว {autoRegStatus.attempts} ครั้ง)
+                        {autoRegStatus.lastError ? ` • ${autoRegStatus.lastError}` : ''}
+                      </span>
+                    )}
+                  </div>
+                ) : null}
+              </div>
+
+              <div className="flex flex-wrap items-center gap-2">
+                <TactileButton
+                  type="button"
+                  className="btn btn-sm btn-primary"
+                  disabled={tokenBusy}
+                  onClick={() => void handleRotateLocalToken()}
+                >
+                  <Icons.RotateCw size={14} />
+                  <span>
+                    {tokenBusy
+                      ? 'กำลังสร้าง...'
+                      : tokenStatus?.configured
+                        ? 'รีเซ็ต / สร้าง Token ใหม่'
+                        : 'สร้าง Node Token'}
+                  </span>
+                </TactileButton>
+
+                {tokenStatus?.configured ? (
+                  <TactileButton
+                    type="button"
+                    className="btn btn-sm btn-danger"
+                    disabled={tokenBusy}
+                    onClick={() => void handleRevokeLocalToken()}
+                  >
+                    <Icons.Trash size={14} />
+                    <span>เพิกถอน Token</span>
+                  </TactileButton>
+                ) : null}
+              </div>
+            </div>
+
+            {revealedToken ? (
+              <div className="rounded-xl border border-amber-500/40 bg-amber-950/25 p-3.5 space-y-2.5">
+                <div className="flex items-start gap-2 text-xs text-amber-200">
+                  <Icons.AlertTriangle
+                    size={15}
+                    className="text-amber-300 shrink-0 mt-0.5"
+                  />
+                  <span>
+                    <strong>คัดลอก Token ด้านล่างเก็บไว้ทันที</strong> — ระบบจะแสดงให้เห็นเพียงครั้งนี้ครั้งเดียวเท่านั้นเพื่อความปลอดภัย
+                  </span>
+                </div>
+
+                <div className="flex flex-wrap items-center gap-2">
+                  <input
+                    type={showRevealedToken ? 'text' : 'password'}
+                    readOnly
+                    value={revealedToken}
+                    aria-label="Local Node Token"
+                    className="field-input flex-1 min-w-[220px] font-mono text-xs"
+                  />
+                  <TactileButton
+                    type="button"
+                    className="btn btn-xs btn-secondary"
+                    onClick={() => setShowRevealedToken((v) => !v)}
+                  >
+                    {showRevealedToken ? <Icons.EyeOff size={14} /> : <Icons.Eye size={14} />}
+                    <span>{showRevealedToken ? 'ซ่อน' : 'แสดง'}</span>
+                  </TactileButton>
+                  <TactileButton
+                    type="button"
+                    className="btn btn-xs btn-primary"
+                    onClick={() => void handleCopyText(revealedToken, ' Node Token ')}
+                  >
+                    <Icons.Copy size={14} />
+                    <span>คัดลอก Token</span>
+                  </TactileButton>
+                  {revealedPairingCode ? (
+                    <TactileButton
+                      type="button"
+                      className="btn btn-xs btn-primary"
+                      onClick={() =>
+                        void handleCopyText(revealedPairingCode, 'โค้ดเชื่อมต่อ 1 คลิก')
+                      }
+                    >
+                      <Icons.Sparkles size={14} />
+                      <span>คัดลอกโค้ดเชื่อมต่อ 1 คลิก (MCNODE)</span>
+                    </TactileButton>
+                  ) : null}
+                  <TactileButton
+                    type="button"
+                    className="btn btn-xs btn-secondary"
+                    onClick={() => {
+                      setRevealedToken(null);
+                      setRevealedPairingCode(null);
+                    }}
+                  >
+                    <span>ซ่อนกล่องนี้</span>
+                  </TactileButton>
+                </div>
+              </div>
+            ) : null}
+          </div>
+
+          {/* Add New Node Manual Form */}
+          <form
+            onSubmit={(e) => void handleCreateNode(e)}
+            className="rounded-xl border border-slate-700/70 bg-slate-950/35 p-4 space-y-3"
+          >
+            <div className="text-xs font-semibold text-slate-200 flex items-center gap-1.5">
+              <Icons.Plus size={14} className="text-emerald-400" />
+              <span>เพิ่มเครื่องลูกด้วยตนเอง (MCNODE / Token)</span>
+            </div>
+
+            <div className="rounded-lg border border-blue-500/30 bg-blue-950/15 p-2.5 space-y-1.5">
+              <label className="block text-[11px] font-medium text-blue-200">
+                วางโค้ดเชื่อมต่อจากเพื่อน (MCNODE:v1:...) เพื่อเติมข้อมูลอัตโนมัติ
+              </label>
+              <input
+                type="text"
+                value={pairingInput}
+                onChange={(e) => handlePairingInputChange(e.target.value)}
+                placeholder="วางโค้ด MCNODE:v1:... ที่เพื่อนส่งมา (หรือกรอกเองด้านล่าง)"
+                className="field-input w-full text-xs font-mono"
+              />
+              {pairingNotice ? (
+                <div
+                  className={`text-[11px] ${
+                    pairingNotice.kind === 'ok' ? 'text-emerald-300' : 'text-rose-300'
+                  }`}
+                >
+                  {pairingNotice.text}
+                </div>
+              ) : null}
+            </div>
+
+            <div className="grid grid-cols-1 md:grid-cols-3 gap-2.5">
+              <div>
+                <label className="block text-[11px] text-slate-400 mb-1">
+                  ชื่อเครื่องลูก
+                </label>
+                <input
+                  type="text"
+                  required
+                  value={addName}
+                  onChange={(e) => setAddName(e.target.value)}
+                  placeholder="เช่น เครื่องเพื่อน A / VPS สิงคโปร์"
+                  className="field-input w-full text-xs"
+                />
+              </div>
+
+              <div>
+                <label className="block text-[11px] text-slate-400 mb-1">
+                  URL เครื่องลูก (IP ของ Radmin VPN / LAN)
+                </label>
+                <input
+                  type="url"
+                  required
+                  value={addUrl}
+                  onChange={(e) => setAddUrl(e.target.value)}
+                  placeholder="http://26.x.x.x:3090 (IP ของ Radmin VPN)"
+                  className="field-input w-full text-xs font-mono"
+                />
+              </div>
+
+              <div>
+                <label className="block text-[11px] text-slate-400 mb-1">
+                  Local Node Token ของเครื่องลูก (อย่างน้อย 16 ตัว)
+                </label>
+                <div className="flex items-center gap-1.5">
+                  <input
+                    type={showAddToken ? 'text' : 'password'}
+                    required
+                    value={addToken}
+                    onChange={(e) => setAddToken(e.target.value)}
+                    placeholder="วาง Token จากเครื่องลูก"
+                    className="field-input w-full text-xs font-mono"
+                  />
+                  <TactileButton
+                    type="button"
+                    className="btn btn-xs btn-secondary shrink-0"
+                    aria-label="แสดงหรือซ่อน Token"
+                    onClick={() => setShowAddToken((v) => !v)}
+                  >
+                    {showAddToken ? (
+                      <Icons.EyeOff size={14} />
+                    ) : (
+                      <Icons.Eye size={14} />
+                    )}
+                  </TactileButton>
+                </div>
+              </div>
+            </div>
+
+            {addError ? (
+              <div className="text-xs text-rose-300 bg-rose-500/10 border border-rose-500/30 rounded-lg px-3 py-2">
+                {addError}
+              </div>
+            ) : null}
+
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <span className="text-[11px] text-slate-400">
+                ต้องใช้ http:// หรือ https:// และไม่มี query/path ต่อท้าย (เช่น
+                http://26.88.12.5:3090 บน Radmin VPN หรือ http://192.168.1.x:3090)
+              </span>
+              <TactileButton
+                type="submit"
+                className="btn btn-sm btn-primary"
+                disabled={creating}
+              >
+                <Icons.Plus size={14} />
+                <span>{creating ? 'กำลังเพิ่ม...' : 'เพิ่มเครื่องลูก'}</span>
+              </TactileButton>
+            </div>
+          </form>
+        </div>
+      </details>
     </div>
   );
 }

@@ -163,7 +163,7 @@ export function ItemEnchantEditorModal({
       }}
     >
       <div className="modal-box max-w-xl p-5 overflow-hidden">
-        <div className="flex items-center justify-between gap-3 pb-3 border-b border-slate-800">
+        <div className="flex items-center justify-between gap-3 pb-3 border-b border-[var(--border-default)]">
           <div className="flex items-center gap-2.5 min-w-0">
             <MinecraftItemIcon
               itemId={itemId}
@@ -193,13 +193,13 @@ export function ItemEnchantEditorModal({
 
         <form onSubmit={handleConfirm} className="flex-1 overflow-y-auto pr-1 pt-3 space-y-4">
           {/* Custom Name & 16 Color Picker */}
-          <div className="rounded-lg border border-slate-800 bg-[#0d1218] p-3 space-y-2.5">
+          <div className="rounded-lg border border-[var(--border-default)] bg-[var(--bg-input)] p-3 space-y-2.5">
             <div className="flex items-center justify-between gap-2">
               <label
                 htmlFor="mc-custom-name-input"
                 className="text-xs font-semibold text-slate-200"
               >
-                ชื่อไอเทมกำหนดเอง (Custom Name)
+                ชื่อไอเทมกำหนดเอง
               </label>
               <span className="text-[11px] text-slate-400 tabular-nums">
                 {customName.length}/80
@@ -228,7 +228,7 @@ export function ItemEnchantEditorModal({
 
             <div className="space-y-1.5">
               <div className="flex items-center justify-between text-[11px] text-slate-400">
-                <span>สีชื่อไอเทม (16 สีมาตรฐาน Minecraft)</span>
+                <span>สีชื่อไอเทม</span>
                 <span style={{ color: selectedColorOption.hex }} className="font-semibold">
                   {trimmedName || shortItem} ({selectedColorOption.labelTh})
                 </span>
@@ -282,7 +282,7 @@ export function ItemEnchantEditorModal({
           </div>
 
           {/* Active Enchantments List with 1..255 stepper */}
-          <div className="rounded-lg border border-slate-800 bg-[#0d1218] p-3 space-y-2.5">
+          <div className="rounded-lg border border-[var(--border-default)] bg-[var(--bg-input)] p-3 space-y-2.5">
             <div className="flex flex-wrap items-center justify-between gap-2">
               <span className="text-xs font-semibold text-slate-200">
                 Enchantments ที่เลือก ({activeEnchants.length})
@@ -299,7 +299,7 @@ export function ItemEnchantEditorModal({
                       className={`px-2 py-1 rounded text-[11px] border transition-colors ${
                         added
                           ? 'border-purple-400/70 bg-purple-950/60 text-purple-200'
-                          : 'border-slate-700 bg-slate-900 text-slate-300 hover:border-slate-500'
+                          : 'border-[var(--border-default)] bg-slate-900 text-slate-300 hover:border-slate-500'
                       }`}
                     >
                       {added ? '✓ ' : '+ '}
@@ -389,7 +389,7 @@ export function ItemEnchantEditorModal({
           </div>
 
           {/* Searchable Standard Enchantments (~40+) */}
-          <div className="rounded-lg border border-slate-800 bg-[#0d1218] p-3 space-y-2">
+          <div className="rounded-lg border border-[var(--border-default)] bg-[var(--bg-input)] p-3 space-y-2">
             <div className="relative">
               <span className="absolute left-3 top-1/2 -translate-y-1/2 text-slate-500">
                 <Icons.Search size={14} />
@@ -415,7 +415,7 @@ export function ItemEnchantEditorModal({
                     className={`flex items-center justify-between gap-2 rounded-md border px-2.5 py-2 text-left transition-colors ${
                       isSelected
                         ? 'border-purple-400/70 bg-purple-950/40 text-purple-100'
-                        : 'border-slate-800 bg-[#131b26] text-slate-200 hover:border-slate-600'
+                        : 'border-[var(--border-default)] bg-[#131b26] text-slate-200 hover:border-slate-600'
                     }`}
                   >
                     <div className="min-w-0">
@@ -434,14 +434,14 @@ export function ItemEnchantEditorModal({
           </div>
 
           {/* Change Summary */}
-          <div className="rounded-lg border border-slate-800 bg-slate-900/70 px-3 py-2 text-xs text-slate-300">
+          <div className="rounded-lg border border-[var(--border-default)] bg-slate-900/70 px-3 py-2 text-xs text-slate-300">
             <span className="font-semibold text-slate-200">สรุปที่จะบันทึก: </span>
             {summaryParts.length > 0
               ? summaryParts.join(' • ')
               : 'ไม่มีการเปลี่ยนแปลงเพิ่มเติม'}
           </div>
 
-          <div className="flex items-center justify-end gap-2 pt-2 border-t border-slate-800">
+          <div className="flex items-center justify-end gap-2 pt-2 border-t border-[var(--border-default)]">
             <TactileButton
               type="button"
               className="btn btn-sm btn-secondary"

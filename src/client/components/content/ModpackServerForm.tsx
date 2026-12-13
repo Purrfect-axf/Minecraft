@@ -130,37 +130,32 @@ export function ModpackServerForm({
   };
 
   return (
-    <div className="rounded-lg border border-blue-500/35 bg-[#0d1218] p-4 space-y-3">
-      <div className="flex items-start justify-between gap-2">
-        <div>
+    <div className="rounded-lg border border-blue-500/35 bg-[var(--bg-input)] p-4 space-y-3">
+        <div className="flex items-center justify-between gap-2">
           <h3 className="text-sm font-semibold text-slate-100 m-0">
-            สร้างเซิร์ฟเวอร์ใหม่จาก Modpack: {projectTitle}
+            สร้างเซิร์ฟจาก Modpack: {projectTitle}
           </h3>
-          <p className="text-xs text-slate-400 m-0 mt-0.5">
-            ระบบจะสร้างเซิร์ฟเวอร์ใหม่แยกต่างหาก โดยไม่เขียนทับเซิร์ฟเวอร์เดิม
-          </p>
+          {!submitting && !isDone ? (
+            <button
+              type="button"
+              onClick={onCancel}
+              className="text-xs text-slate-400 hover:text-slate-200 cursor-pointer shrink-0"
+            >
+              พับฟอร์ม
+            </button>
+          ) : null}
         </div>
-        {!submitting && !isDone ? (
-          <button
-            type="button"
-            onClick={onCancel}
-            className="text-xs text-slate-400 hover:text-slate-200 cursor-pointer shrink-0"
-          >
-            ย่อฟอร์ม
-          </button>
-        ) : null}
-      </div>
 
       {/* Read-only Loader / MC Version Badges */}
       <div className="flex flex-wrap items-center gap-2 text-xs">
-        <span className="px-2 py-1 rounded-md border border-slate-700 bg-[#151c26] text-slate-200">
+        <span className="px-2 py-1 rounded-md border border-[var(--border-default)] bg-[var(--bg-surface)] text-slate-200">
           Loader: <strong className="mono">{detectedLoaders}</strong>
         </span>
-        <span className="px-2 py-1 rounded-md border border-slate-700 bg-[#151c26] text-slate-200">
+        <span className="px-2 py-1 rounded-md border border-[var(--border-default)] bg-[var(--bg-surface)] text-slate-200">
           MC Version: <strong className="mono">{detectedMcVersion}</strong>
         </span>
         {version ? (
-          <span className="px-2 py-1 rounded-md border border-slate-700 bg-[#151c26] text-slate-300 mono">
+          <span className="px-2 py-1 rounded-md border border-[var(--border-default)] bg-[var(--bg-surface)] text-slate-300 mono">
             {version.versionNumber}
           </span>
         ) : null}
@@ -170,7 +165,7 @@ export function ModpackServerForm({
         <form onSubmit={handleSubmit} className="space-y-3">
           <div>
             <label className="block text-xs font-medium text-slate-300 mb-1">
-              ชื่อเซิร์ฟเวอร์ใหม่ * (ใช้ได้เฉพาะ a-z, A-Z, 0-9, _ และ -)
+              ชื่อเซิร์ฟใหม่ *
             </label>
             <input
               type="text"
@@ -221,7 +216,7 @@ export function ModpackServerForm({
                     className={`px-2 py-0.5 rounded text-[11px] border cursor-pointer tabular-nums ${
                       ram === preset
                         ? 'border-blue-500 bg-blue-500/20 text-blue-200'
-                        : 'border-slate-700 bg-[#151c26] text-slate-400 hover:text-slate-200'
+                        : 'border-[var(--border-default)] bg-[var(--bg-surface)] text-slate-400 hover:text-slate-200'
                     }`}
                   >
                     {preset} GB
@@ -264,7 +259,7 @@ export function ModpackServerForm({
           ) : null}
 
           {effectiveJob ? (
-            <div className="rounded-md border border-slate-700 bg-[#151c26] p-3 space-y-2">
+            <div className="rounded-md border border-[var(--border-default)] bg-[var(--bg-surface)] p-3 space-y-2">
               <div className="flex items-center justify-between text-xs">
                 <span className="font-medium text-blue-200 truncate">
                   {effectiveJob.step}
@@ -298,7 +293,7 @@ export function ModpackServerForm({
               }
             >
               <Icons.Plus size={15} />
-              <span>เริ่มสร้างเซิร์ฟเวอร์จาก Modpack นี้</span>
+              <span>สร้างเซิร์ฟจาก Modpack</span>
             </TactileButton>
           </div>
         </form>

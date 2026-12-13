@@ -172,14 +172,9 @@ export function MotdAndIconCard({
   return (
     <section id="section-motd" className="panel space-y-4">
       <div className="flex flex-wrap items-center justify-between gap-2">
-        <div>
-          <h2 className="text-base font-semibold m-0">
-            1. หน้าตาในรายการเซิร์ฟเวอร์ (MOTD &amp; Server Icon)
-          </h2>
-          <p className="text-xs text-slate-400 m-0 mt-0.5">
-            พรีวิวแบบหน้า Multiplayer ในเกม Minecraft พร้อมเข้ารหัส \u00A7 ลง server.properties อัตโนมัติ
-          </p>
-        </div>
+        <h2 className="text-base font-semibold m-0">
+          MOTD &amp; ไอคอนเซิร์ฟ
+        </h2>
         {pendingPreviewUrl ? (
           <span className="text-xs px-2.5 py-1 rounded-full bg-amber-500/15 text-amber-300 border border-amber-500/35">
             รูปใหม่ (ยังไม่บันทึก)
@@ -260,7 +255,7 @@ export function MotdAndIconCard({
           onClick={() => fileInputRef.current?.click()}
         >
           <Icons.Upload size={14} />
-          <span>อัปโหลดรูปไอคอน (ครอป 64x64 อัตโนมัติ)</span>
+          <span>อัปโหลดไอคอน (64x64)</span>
         </TactileButton>
 
         {(iconExists || pendingPreviewUrl) && !pendingDeleteIcon ? (
@@ -282,7 +277,7 @@ export function MotdAndIconCard({
       {/* Color & Format Palette */}
       <div className="space-y-2">
         <div className="text-xs text-slate-400">
-          แถบสีและรูปแบบ (คลิกเพื่อแทรกรหัส ณ ตำแหน่งเคอร์เซอร์ในบรรทัดที่ {activeLine})
+          สีและรูปแบบ (บรรทัด {activeLine})
         </div>
         <div className="flex flex-wrap items-center gap-1.5">
           {Object.entries(MC_COLOR_PALETTE).map(([code, info]) => (
@@ -295,7 +290,7 @@ export function MotdAndIconCard({
               className="palette-btn text-[11px] font-bold mono"
               style={{
                 backgroundColor: info.hex,
-                color: code === '0' || code === '1' || code === '4' || code === '5' || code === '8' ? '#f8fafc' : '#0b0f14',
+                color: code === '0' || code === '1' || code === '4' || code === '5' || code === '8' ? '#f8fafc' : '#0B1220',
               }}
             >
               {code}
@@ -365,7 +360,7 @@ export function MotdAndIconCard({
           onClick={handleSaveAll}
         >
           <Icons.Check size={16} />
-          <span>บันทึก MOTD และไอคอน</span>
+          <span>บันทึก</span>
         </TactileButton>
       </div>
     </section>

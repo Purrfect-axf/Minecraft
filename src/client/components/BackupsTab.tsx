@@ -106,22 +106,23 @@ export function BackupsTab({
   return (
     <div className="space-y-4">
       <div className="panel space-y-3">
-        <div className="rounded-lg border border-sky-500/35 bg-sky-500/10 px-3.5 py-2.5 text-xs text-sky-200">
-          รองรับ Backup ครบทั้ง 3 โลกอัตโนมัติ (world, world_nether, world_the_end) โดยไม่ทำให้เว็บค้าง และเปิด save-on คืนอัตโนมัติเสมอ
-        </div>
-
         <div className="flex flex-wrap items-center justify-between gap-3">
-          <TactileButton
-            type="button"
-            className="btn btn-primary"
-            pending={backupRunning}
-            pendingText="กำลังสตรีม Backup..."
-            disabled={backupRunning}
-            onClick={handleStartBackup}
-          >
-            <Icons.Archive size={16} />
-            <span>สร้าง Backup ทันที</span>
-          </TactileButton>
+          <div className="flex flex-wrap items-center gap-3">
+            <TactileButton
+              type="button"
+              className="btn btn-primary"
+              pending={backupRunning}
+              pendingText="กำลัง Backup..."
+              disabled={backupRunning}
+              onClick={handleStartBackup}
+            >
+              <Icons.Archive size={16} />
+              <span>สร้าง Backup</span>
+            </TactileButton>
+            <span className="text-xs text-slate-400">
+              สำรอง 3 โลกอัตโนมัติ
+            </span>
+          </div>
 
           <TactileButton
             type="button"
@@ -135,69 +136,77 @@ export function BackupsTab({
         </div>
 
         {backupRunning ? (
-          <div className="rounded-lg border border-sky-500/35 bg-[#0d1218] p-3 space-y-2">
-            <div className="flex items-center justify-between text-xs text-sky-200">
+          <div className="rounded-lg border border-[var(--accent-soft-border)] bg-[var(--bg-input)] p-3 space-y-2">
+            <div className="flex items-center justify-between text-xs text-[var(--accent-light)]">
               <span>
-                {activeJob?.step ||
-                  'กำลังส่ง save-off / save-all และบีบอัดไฟล์แบบสตรีม...'}
+                {activeJob?.step || 'กำลังบีบอัดโลก...'}
               </span>
               <span className="tabular-nums">{activeJob?.progress ?? 20}%</span>
             </div>
             <GpuProgressBar
               indeterminate
-              label="กำลังบีบอัดโลก Minecraft"
+              label="กำลัง Backup"
             />
           </div>
         ) : null}
       </div>
 
-      <div className="panel p-0 overflow-hidden">
-        {backups.length === 0 ? (
-          <div className="py-12 text-center text-sm text-slate-400">
-            ยังไม่มีไฟล์ Backup ในเซิร์ฟเวอร์นี้
-          </div>
-        ) : (
-          <div className="divide-y divide-slate-800/80">
-            {backups.map((b) => (
-              <div
-                key={b.name}
-                className="interactive-row flex flex-wrap sm:flex-nowrap items-center justify-between gap-3 px-4 py-3"
-              >
-                <div className="min-w-0">
-                  <div className="mono text-sm font-medium text-slate-100 truncate">
+      {backups.length === 0 ? (
+        <div className="panel py-12 text-center text-sm text-[var(--text-secondary)]">
+          ยังไม่มี Backup
+        </div>
+      ) : (
+        <div className="table-wrap">
+          <table className="data-table">
+            <thead>
+              <tr>
+                <th>ชื่อไฟล์</th>
+                <th>ขนาด</th>
+                <th>วันที่</th>
+                <th className="text-right">จัดการ</th>
+              </tr>
+            </thead>
+            <tbody>
+              {backups.map((b) => (
+                <tr key={b.name}>
+                  <td className="mono font-medium max-w-[260px] truncate">
                     {b.name}
-                  </div>
-                  <div className="text-xs text-slate-400 tabular-nums mt-0.5">
-                    {b.size} MB • {new Date(b.date).toLocaleString('th-TH')}
-                  </div>
-                </div>
-
-                <div className="flex items-center gap-2">
-                  <a
-                    href={buildApiUrl(
-                      `/api/download?serverName=${encodeURIComponent(
-                        serverName,
-                      )}&type=backup&path=${encodeURIComponent(b.name)}`,
-                    )}
-                    className="btn btn-sm btn-secondary"
-                  >
-                    <Icons.Download size={14} />
-                    <span>ดาวน์โหลด</span>
-                  </a>
-                  <TactileButton
-                    type="button"
-                    className="btn btn-sm btn-danger-outline"
-                    onClick={() => handleDelete(b)}
-                  >
-                    <Icons.Trash size={14} />
-                    <span>ลบ</span>
-                  </TactileButton>
-                </div>
-              </div>
-            ))}
-          </div>
-        )}
-      </div>
+                  </td>
+                  <td className="tabular-nums whitespace-nowrap text-[var(--text-secondary)]">
+                    {b.size} MB
+                  </td>
+                  <td className="tabular-nums whitespace-nowrap text-[var(--text-secondary)]">
+                    {new Date(b.date).toLocaleString('th-TH')}
+                  </td>
+                  <td className="text-right">
+                    <div className="inline-flex items-center gap-1.5">
+                      <a
+                        href={buildApiUrl(
+                          `/api/download?serverName=${encodeURIComponent(
+                            serverName,
+                          )}&type=backup&path=${encodeURIComponent(b.name)}`,
+                        )}
+                        className="btn btn-xs btn-secondary"
+                      >
+                        <Icons.Download size={13} />
+                        <span>ดาวน์โหลด</span>
+                      </a>
+                      <TactileButton
+                        type="button"
+                        className="btn btn-xs btn-danger-outline"
+                        onClick={() => handleDelete(b)}
+                      >
+                        <Icons.Trash size={13} />
+                        <span>ลบ</span>
+                      </TactileButton>
+                    </div>
+                  </td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      )}
     </div>
   );
 }

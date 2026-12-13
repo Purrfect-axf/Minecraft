@@ -398,6 +398,14 @@ export type WsServerMessage =
   | { type: 'notification:new'; notification: NotificationItem }
   | { type: 'chat:message'; serverName: string; entry: ChatMessageEntry }
   | { type: 'nodes:updated'; action: 'registered' | 'updated'; node: RemoteNodeSummary }
+  | { type: 'discovery:peers'; peers: DiscoveredPeer[] }
+  | { type: 'pair:request'; request: IncomingPairRequest }
+  | {
+      type: 'pair:resolved';
+      requestId: string;
+      status: 'approved' | 'rejected' | 'expired';
+    }
+  | { type: 'pair:outgoing'; session: OutgoingPairSession }
   | { type: 'subscribed'; serverName: string }
   | { type: 'pong'; ts: number };
 
@@ -845,6 +853,7 @@ export interface SetupDetectedInvite {
 
 export interface SetupStatus {
   setupRequired: boolean;
+  defaultOwnerUsername?: string;
   defaultNodeName: string;
   defaultServersPath: string;
   detectedHostIp: string;
@@ -866,4 +875,66 @@ export interface SetupCompleteResponse {
     ownerName: string | null;
     error: string | null;
   };
+}
+
+export interface DiscoveredPeer {
+  machineId: string;
+  name: string;
+  baseUrl: string;
+  ip: string;
+  port: number;
+  via: 'lan' | 'radmin';
+  pairingOpen: boolean;
+  alreadyPaired: boolean;
+  pairedNodeId: string | null;
+  lastSeenAt: string;
+}
+
+export interface IncomingPairRequest {
+  requestId: string;
+  requesterMachineId: string;
+  requesterName: string;
+  requesterIp: string;
+  confirmCode: string;
+  status: 'pending' | 'approved' | 'rejected' | 'expired';
+  createdAt: string;
+  expiresAt: string;
+}
+
+export interface OutgoingPairSession {
+  sessionId: string;
+  requestId: string;
+  peerMachineId: string | null;
+  peerName: string;
+  baseUrl: string;
+  confirmCode: string;
+  status: 'pending' | 'approved' | 'rejected' | 'expired' | 'error';
+  error: string | null;
+  nodeId: string | null;
+  createdAt: string;
+  expiresAt: string;
+}
+
+export interface PairedControllerSummary {
+  id: string;
+  ownerMachineId: string;
+  ownerName: string;
+  createdAt: string;
+}
+
+export interface SystemSettingsInfo {
+  nodeName: string;
+  serversPath: string;
+  port: number;
+  host: string;
+  maxUploadMb: number;
+  discordWebhookConfigured: boolean;
+  discordWebhookPreview: string | null;
+  curseforgeApiKeyConfigured: boolean;
+  compiledBinary: boolean;
+  machineId: string;
+  radminIp: string | null;
+  lanIp: string;
+  discoveryEnabled: boolean;
+  discoveryPort: number;
 }

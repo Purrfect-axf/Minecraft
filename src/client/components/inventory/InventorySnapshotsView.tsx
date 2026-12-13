@@ -61,9 +61,9 @@ export function CreateSnapshotModal({
       }}
     >
       <div className="modal-box max-w-md p-5 overflow-hidden">
-        <div className="flex items-center justify-between gap-3 pb-3 border-b border-slate-800">
+        <div className="flex items-center justify-between gap-3 pb-3 border-b border-[var(--border-default)]">
           <h2 id="create-snapshot-title" className="text-base font-semibold m-0">
-            บันทึก Snapshot คลังตอนนี้
+            บันทึก Snapshot คลัง
           </h2>
           <button
             type="button"
@@ -113,10 +113,10 @@ export function CreateSnapshotModal({
               checked={includeEnderChest}
               onChange={(e) => setIncludeEnderChest(e.target.checked)}
             />
-            <span>รวมไอเทมใน Ender Chest ด้วย</span>
+            <span>รวม Ender Chest</span>
           </label>
 
-          <div className="flex items-center justify-end gap-2 pt-2 border-t border-slate-800">
+          <div className="flex items-center justify-end gap-2 pt-2 border-t border-[var(--border-default)]">
             <TactileButton
               type="button"
               className="btn btn-sm btn-secondary"
@@ -204,10 +204,10 @@ export function RestoreSnapshotModal({
       }}
     >
       <div className="modal-box max-w-md p-5 overflow-hidden">
-        <div className="flex items-center justify-between gap-3 pb-3 border-b border-slate-800">
+        <div className="flex items-center justify-between gap-3 pb-3 border-b border-[var(--border-default)]">
           <div className="min-w-0">
             <h2 id="restore-snapshot-title" className="text-base font-semibold m-0 truncate">
-              คืนคลังจาก Snapshot / แจก Kit
+              คืนคลัง / แจก Kit
             </h2>
             <p className="text-xs text-slate-400 m-0 truncate">
               &quot;{snapshot.label}&quot; • {snapshot.itemCount} ชิ้น
@@ -254,7 +254,7 @@ export function RestoreSnapshotModal({
                     className={`px-2.5 py-1 rounded-full text-xs border transition-colors ${
                       targetPlayer === p
                         ? 'border-emerald-400 bg-emerald-500/20 text-emerald-200'
-                        : 'border-slate-700 bg-[#0d1218] text-slate-300 hover:border-slate-500'
+                        : 'border-[var(--border-default)] bg-[var(--bg-input)] text-slate-300 hover:border-slate-500'
                     }`}
                   >
                     {p}
@@ -279,7 +279,7 @@ export function RestoreSnapshotModal({
             ) : null}
           </div>
 
-          <div className="space-y-2.5 rounded-lg border border-slate-800 bg-[#0d1218] p-3">
+          <div className="space-y-2.5 rounded-lg border border-[var(--border-default)] bg-[var(--bg-input)] p-3">
             <label className="flex items-start gap-2 text-xs text-slate-200 cursor-pointer select-none">
               <input
                 type="checkbox"
@@ -288,9 +288,9 @@ export function RestoreSnapshotModal({
                 onChange={(e) => setClearBeforeRestore(e.target.checked)}
               />
               <span>
-                ล้างคลังเดิมก่อนกู้คืน (Clear before restore)
+                ล้างคลังเดิมก่อนกู้คืน
                 <span className="block text-[11px] text-slate-400 mt-0.5">
-                  ค่าเริ่มต้นปิดไว้เพื่อไม่ให้เผลอลบของเดิมในกระเป๋าของผู้รับ
+                  ปิดไว้เป็นค่าเริ่มต้นเพื่อป้องกันของเดิมหาย
                 </span>
               </span>
             </label>
@@ -302,7 +302,7 @@ export function RestoreSnapshotModal({
             ) : null}
 
             {snapshot.includeEnderChest ? (
-              <label className="flex items-center gap-2 text-xs text-purple-200 cursor-pointer select-none pt-1 border-t border-slate-800">
+              <label className="flex items-center gap-2 text-xs text-purple-200 cursor-pointer select-none pt-1 border-t border-[var(--border-default)]">
                 <input
                   type="checkbox"
                   className="w-4 h-4 accent-purple-500 shrink-0"
@@ -314,7 +314,7 @@ export function RestoreSnapshotModal({
             ) : null}
           </div>
 
-          <div className="flex items-center justify-end gap-2 pt-2 border-t border-slate-800">
+          <div className="flex items-center justify-end gap-2 pt-2 border-t border-[var(--border-default)]">
             <TactileButton
               type="button"
               className="btn btn-sm btn-secondary"
@@ -332,7 +332,7 @@ export function RestoreSnapshotModal({
               disabled={!trimmedTarget}
             >
               <Icons.RotateCcw size={14} />
-              <span>คืนคลังจาก Snapshot &quot;{snapshot.label}&quot; ให้ {trimmedTarget || '...'}</span>
+              <span>คืนคลังให้ {trimmedTarget || '...'}</span>
             </TactileButton>
           </div>
         </form>
@@ -392,7 +392,7 @@ export function InventorySnapshotsView({
           onClick={onOpenCreate}
         >
           <Icons.Camera size={14} />
-          <span>บันทึก Snapshot คลังตอนนี้</span>
+          <span>บันทึก Snapshot</span>
         </TactileButton>
       </div>
 
@@ -401,12 +401,9 @@ export function InventorySnapshotsView({
           กำลังโหลดรายการ Snapshot...
         </div>
       ) : snapshots.length === 0 ? (
-        <div className="rounded-lg border border-slate-800 bg-[#0d1218] p-8 text-center space-y-1.5">
+        <div className="rounded-lg border border-[var(--border-default)] bg-[var(--bg-input)] p-8 text-center space-y-1.5">
           <div className="text-sm font-medium text-slate-200">
-            ยังไม่มี Snapshot คลังสำหรับ{filterMode === 'player' ? ` ${playerName}` : 'เซิร์ฟเวอร์นี้'}
-          </div>
-          <div className="text-xs text-slate-400">
-            กดปุ่ม &quot;บันทึก Snapshot คลังตอนนี้&quot; เพื่อเก็บชุดไอเทมไว้คืนสภาพหรือแจกเป็น Kit ภายหลัง
+            ยังไม่มี Snapshot
           </div>
         </div>
       ) : (
@@ -416,7 +413,7 @@ export function InventorySnapshotsView({
             return (
               <div
                 key={snap.id}
-                className="rounded-lg border border-slate-800 bg-[#0d1218] p-3 space-y-2.5"
+                className="rounded-lg border border-[var(--border-default)] bg-[var(--bg-input)] p-3 space-y-2.5"
               >
                 <div className="flex flex-wrap items-center justify-between gap-2">
                   <div className="min-w-0 space-y-0.5">
@@ -482,7 +479,7 @@ export function InventorySnapshotsView({
                         return (
                           <div
                             key={`${snap.id}-${idx}-${s.container}-${s.slot}`}
-                            className="flex items-center gap-2 rounded border border-slate-800 bg-[#131b26] px-2 py-1.5 min-w-0"
+                            className="flex items-center gap-2 rounded border border-[var(--border-default)] bg-[#131b26] px-2 py-1.5 min-w-0"
                           >
                             <MinecraftItemIcon
                               itemId={s.id}

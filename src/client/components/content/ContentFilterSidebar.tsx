@@ -8,6 +8,7 @@ import type {
 } from '../../../shared/types.ts';
 import { Icons } from '../../lib/icons.tsx';
 import {
+  CONTENT_PAGE_LIMITS,
   ENVIRONMENT_FILTER_OPTIONS,
   LICENSE_FILTER_OPTIONS,
   MIN_DOWNLOAD_OPTIONS,
@@ -82,11 +83,11 @@ export interface ContentFilterSidebarProps {
   license: string;
   authorFilter: string;
   installFilter: InstallStatusFilter;
-  desktopVisible: boolean;
-  mobileOpen: boolean;
+  pageLimit: number;
+  open: boolean;
   activeFilterCount: number;
   totalHits: number;
-  onCloseMobile: () => void;
+  onClose: () => void;
   onToggleLock: () => void;
   onRelockServer: () => void;
   onToggleLoader: (loader: string) => void;
@@ -102,6 +103,7 @@ export interface ContentFilterSidebarProps {
   onChangeLicense: (lic: string) => void;
   onChangeAuthorFilter: (author: string) => void;
   onChangeInstallFilter: (status: InstallStatusFilter) => void;
+  onChangePageLimit: (limit: number) => void;
   onResetAll: () => void;
 }
 
@@ -127,11 +129,11 @@ export function ContentFilterSidebar(props: ContentFilterSidebarProps) {
     license,
     authorFilter,
     installFilter,
-    desktopVisible,
-    mobileOpen,
+    pageLimit,
+    open,
     activeFilterCount,
     totalHits,
-    onCloseMobile,
+    onClose,
     onToggleLock,
     onRelockServer,
     onToggleLoader,
@@ -147,21 +149,22 @@ export function ContentFilterSidebar(props: ContentFilterSidebarProps) {
     onChangeLicense,
     onChangeAuthorFilter,
     onChangeInstallFilter,
+    onChangePageLimit,
     onResetAll,
   } = props;
 
   const [versionSearch, setVersionSearch] = useState('');
 
   useEffect(() => {
-    if (!mobileOpen) return;
+    if (!open) return;
     const onKeyDown = (e: KeyboardEvent) => {
       if (e.key === 'Escape') {
-        onCloseMobile();
+        onClose();
       }
     };
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
-  }, [mobileOpen, onCloseMobile]);
+  }, [open, onClose]);
 
   const visibleGameVersions = useMemo(() => {
     const search = versionSearch.trim().toLowerCase();
@@ -213,42 +216,20 @@ export function ContentFilterSidebar(props: ContentFilterSidebarProps) {
 
   const sidebarBody = (
     <div className="space-y-3.5 text-xs">
-      {/* Header inside Sidebar */}
-      <div className="flex items-center justify-between gap-2 pb-2 border-b border-slate-800">
-        <div className="flex items-center gap-1.5 font-semibold text-slate-100">
-          <Icons.SlidersHorizontal size={14} className="text-blue-400" />
-          <span>ตัวกรองละเอียด</span>
-          {activeFilterCount > 0 ? (
-            <span className="px-1.5 py-0.2 rounded-full bg-blue-600/25 border border-blue-500/40 text-blue-200 text-[10px] tabular-nums">
-              {activeFilterCount}
-            </span>
-          ) : null}
-        </div>
-        {activeFilterCount > 0 ? (
-          <button
-            type="button"
-            onClick={onResetAll}
-            className="text-[11px] text-sky-400 hover:text-sky-300 bg-transparent border-0 p-0 cursor-pointer"
-          >
-            ล้างตัวกรอง
-          </button>
-        ) : null}
-      </div>
-
       {/* 1. Server Compatibility Auto-Sync */}
-      <FilterAccordionSection title="ความเข้ากันได้กับเซิร์ฟเวอร์" defaultOpen>
+      <FilterAccordionSection title="เข้ากันได้กับเซิร์ฟ" defaultOpen>
         {hasServerMeta ? (
-          <div className="rounded-lg border border-slate-800 bg-[#0b0f15] p-2.5 space-y-2">
+          <div className="rounded-lg border border-[var(--border-default)] bg-[var(--bg-input)] p-2.5 space-y-2">
             <div className="flex items-center justify-between gap-2">
-              <span className="text-[11px] text-slate-400">โปรไฟล์ .panel-meta.json</span>
+              <span className="text-[11px] text-slate-400">โปรไฟล์เซิร์ฟ</span>
               <span
                 className={`text-[10px] font-semibold px-1.5 py-0.5 rounded-full border ${
                   filterLocked
                     ? 'bg-blue-500/15 border-blue-500/40 text-blue-300'
-                    : 'bg-slate-800 border-slate-700 text-slate-400'
+                    : 'bg-slate-800 border-[var(--border-default)] text-slate-400'
                 }`}
               >
-                {filterLocked ? 'ล็อกตรงเซิร์ฟเวอร์' : 'ปรับแต่งเอง'}
+                {filterLocked ? 'ล็อกตรงเซิร์ฟ' : 'เลือกเอง'}
               </span>
             </div>
             <div className="text-xs font-medium text-slate-200 mono">
@@ -261,7 +242,7 @@ export function ContentFilterSidebar(props: ContentFilterSidebarProps) {
                 className="btn btn-secondary btn-xs"
               >
                 {filterLocked ? <Icons.Unlock size={12} /> : <Icons.Lock size={12} />}
-                <span>{filterLocked ? 'ปลดล็อกเพื่อเลือกเอง' : 'ล็อกตามเซิร์ฟเวอร์'}</span>
+                <span>{filterLocked ? 'ปลดล็อก' : 'ล็อกตามเซิร์ฟ'}</span>
               </button>
               {!filterLocked ? (
                 <button
@@ -269,14 +250,14 @@ export function ContentFilterSidebar(props: ContentFilterSidebarProps) {
                   onClick={onRelockServer}
                   className="btn btn-secondary btn-xs"
                 >
-                  กลับไปใช้ค่าเซิร์ฟเวอร์
+                  ใช้ค่าเซิร์ฟ
                 </button>
               ) : null}
             </div>
           </div>
         ) : (
           <p className="text-[11px] text-amber-300/90 m-0 leading-relaxed">
-            เซิร์ฟเวอร์นี้ไม่มี .panel-meta.json สามารถเลือก Loader และ MC Version ด้านล่างได้อิสระ
+            เลือก Loader และ MC Version ด้านล่างเอง
           </p>
         )}
       </FilterAccordionSection>
@@ -333,7 +314,7 @@ export function ContentFilterSidebar(props: ContentFilterSidebarProps) {
                     />
                     <span className="mono text-xs truncate">{gv.version}</span>
                     {gv.type !== 'release' ? (
-                      <span className="text-[9px] px-1 rounded bg-slate-800 text-amber-300 border border-slate-700">
+                      <span className="text-[9px] px-1 rounded bg-slate-800 text-amber-300 border border-[var(--border-default)]">
                         {gv.type}
                       </span>
                     ) : null}
@@ -353,7 +334,7 @@ export function ContentFilterSidebar(props: ContentFilterSidebarProps) {
       {/* 3. Loaders (Multi-Select) */}
       {supportsLoaders ? (
         <FilterAccordionSection
-          title="Loaders (เลือกได้หลายตัว)"
+          title="Loaders"
           badgeCount={activeLoadersSet.size}
           defaultOpen
         >
@@ -390,7 +371,7 @@ export function ContentFilterSidebar(props: ContentFilterSidebarProps) {
       {/* 4. Environment */}
       {supportsEnv ? (
         <FilterAccordionSection
-          title="ฝั่งการทำงาน (Environment)"
+          title="ฝั่งการทำงาน"
           badgeCount={environment !== 'all' ? 1 : 0}
           defaultOpen
         >
@@ -435,7 +416,7 @@ export function ContentFilterSidebar(props: ContentFilterSidebarProps) {
         defaultOpen
       >
         <div
-          className="grid grid-cols-2 rounded-md border border-slate-700/80 bg-[#0b0f15] p-0.5 text-[11px]"
+          className="grid grid-cols-2 rounded-md border border-[var(--border-default)] bg-[var(--bg-input)] p-0.5 text-[11px]"
           role="group"
           aria-label="โหมดรวมหมวดหมู่"
         >
@@ -490,7 +471,7 @@ export function ContentFilterSidebar(props: ContentFilterSidebarProps) {
                           ? 'bg-blue-500/15 border-blue-500/50 text-blue-200'
                           : isExc
                             ? 'bg-red-500/15 border-red-500/50 text-red-200'
-                            : 'border-slate-800/80 bg-[#0b0f15] text-slate-300 hover:border-slate-700'
+                            : 'border-[var(--border-subtle)] bg-[var(--bg-input)] text-slate-300 hover:border-[var(--border-default)]'
                       }`}
                     >
                       <button
@@ -679,7 +660,7 @@ export function ContentFilterSidebar(props: ContentFilterSidebarProps) {
               สถานะในเซิร์ฟเวอร์
             </div>
             <div
-              className="grid grid-cols-3 rounded-md border border-slate-700/80 bg-[#0b0f15] p-0.5 text-[10px]"
+              className="grid grid-cols-3 rounded-md border border-[var(--border-default)] bg-[var(--bg-input)] p-0.5 text-[10px]"
               role="group"
               aria-label="กรองตามสถานะการติดตั้ง"
             >
@@ -706,77 +687,87 @@ export function ContentFilterSidebar(props: ContentFilterSidebarProps) {
               ))}
             </div>
           </div>
+          <div>
+            <label
+              htmlFor="filter-page-limit"
+              className="text-[11px] text-slate-400 block mb-1"
+            >
+              จำนวนต่อหน้า
+            </label>
+            <select
+              id="filter-page-limit"
+              className="input text-xs min-h-[34px] py-1"
+              value={pageLimit}
+              onChange={(e) => onChangePageLimit(Number(e.target.value) || 18)}
+            >
+              {CONTENT_PAGE_LIMITS.map((sz) => (
+                <option key={sz} value={sz}>
+                  {sz} รายการ / หน้า
+                </option>
+              ))}
+            </select>
+          </div>
         </div>
       </FilterAccordionSection>
     </div>
   );
 
+  if (!open) return null;
+
   return (
-    <>
-      {/* Desktop Sticky Sidebar (>= 1024px) */}
-      {desktopVisible ? (
-        <aside
-          aria-label="ตัวกรองเนื้อหาด้านข้าง"
-          className="hidden lg:block w-72 shrink-0"
-        >
-          <div className="panel p-3.5 lg:sticky lg:top-4 max-h-[calc(100vh-2rem)] overflow-y-auto">
-            {sidebarBody}
+    <div
+      className="drawer-backdrop"
+      role="dialog"
+      aria-modal="true"
+      aria-label="ตัวกรองละเอียด"
+      onClick={(e) => {
+        if (e.target === e.currentTarget) onClose();
+      }}
+    >
+      <div className="drawer-panel max-w-sm">
+        <div className="px-4 py-3 border-b border-[var(--border-default)] flex items-center justify-between gap-2 shrink-0">
+          <div className="flex items-center gap-2 font-semibold text-sm text-slate-100">
+            <Icons.SlidersHorizontal size={15} className="text-blue-400" />
+            <span>ตัวกรองละเอียด</span>
+            {activeFilterCount > 0 ? (
+              <span className="px-1.5 py-0.2 rounded-full bg-blue-600/25 border border-blue-500/40 text-blue-200 text-[10px] tabular-nums">
+                {activeFilterCount}
+              </span>
+            ) : null}
           </div>
-        </aside>
-      ) : null}
-
-      {/* Mobile Slide-Over Filter Drawer (< 1024px) */}
-      {mobileOpen ? (
-        <div
-          className="drawer-backdrop lg:hidden"
-          role="dialog"
-          aria-modal="true"
-          aria-label="ตัวกรองละเอียด"
-          onClick={(e) => {
-            if (e.target === e.currentTarget) onCloseMobile();
-          }}
-        >
-          <div className="drawer-panel max-w-sm">
-            <div className="px-4 py-3 border-b border-slate-800 flex items-center justify-between gap-2 shrink-0">
-              <div className="flex items-center gap-2 font-semibold text-sm text-slate-100">
-                <Icons.SlidersHorizontal size={15} className="text-blue-400" />
-                <span>ตัวกรองละเอียด</span>
-              </div>
-              <button
-                type="button"
-                className="btn-icon"
-                onClick={onCloseMobile}
-                aria-label="ปิดหน้าต่างตัวกรอง"
-              >
-                <Icons.X size={18} />
-              </button>
-            </div>
-
-            <div className="flex-1 overflow-y-auto px-4 py-3">{sidebarBody}</div>
-
-            <div className="px-4 py-3 border-t border-slate-800 bg-[#0f141b] flex items-center justify-between gap-2 shrink-0">
-              {activeFilterCount > 0 ? (
-                <button
-                  type="button"
-                  onClick={onResetAll}
-                  className="btn btn-secondary btn-sm"
-                >
-                  ล้างทั้งหมด
-                </button>
-              ) : (
-                <span className="text-xs text-slate-400">พร้อมใช้งาน</span>
-              )}
-              <button
-                type="button"
-                onClick={onCloseMobile}
-                className="btn btn-primary btn-sm"
-              >
-                ดูผลลัพธ์ ({totalHits.toLocaleString()})
-              </button>
-            </div>
-          </div>
+          <button
+            type="button"
+            className="btn-icon"
+            onClick={onClose}
+            aria-label="ปิดหน้าต่างตัวกรอง"
+          >
+            <Icons.X size={18} />
+          </button>
         </div>
-      ) : null}
-    </>
+
+        <div className="flex-1 overflow-y-auto px-4 py-3">{sidebarBody}</div>
+
+        <div className="px-4 py-3 border-t border-[var(--border-default)] bg-[var(--bg-sidebar)] flex items-center justify-between gap-2 shrink-0">
+          {activeFilterCount > 0 ? (
+            <button
+              type="button"
+              onClick={onResetAll}
+              className="btn btn-secondary btn-sm"
+            >
+              ล้างทั้งหมด
+            </button>
+          ) : (
+            <span className="text-xs text-slate-400">พร้อมใช้งาน</span>
+          )}
+          <button
+            type="button"
+            onClick={onClose}
+            className="btn btn-primary btn-sm"
+          >
+            ดูผลลัพธ์ ({totalHits.toLocaleString()})
+          </button>
+        </div>
+      </div>
+    </div>
   );
 }

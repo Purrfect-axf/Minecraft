@@ -58,11 +58,15 @@ export function createUsersRoutes({
       );
     }
 
-    if (rawUsername.toLowerCase() === 'owner') {
+    const ownerNameLower = security.getOwnerUsername().toLowerCase();
+    if (
+      rawUsername.toLowerCase() === 'owner' ||
+      rawUsername.toLowerCase() === ownerNameLower
+    ) {
       return c.json(
         {
           success: false,
-          error: 'ไม่สามารถสร้างหรือแก้ไขบัญชีชื่อ "owner" ได้',
+          error: `ไม่สามารถสร้างหรือแก้ไขบัญชีชื่อ "${rawUsername}" ได้`,
         },
         400,
       );
@@ -128,7 +132,10 @@ export function createUsersRoutes({
     if (!existing) {
       return c.json({ success: false, error: 'ไม่พบบัญชีผู้ใช้นี้' }, 404);
     }
-    if (existing.username.toLowerCase() === 'owner') {
+    if (
+      existing.username.toLowerCase() === 'owner' ||
+      existing.username.toLowerCase() === security.getOwnerUsername().toLowerCase()
+    ) {
       return c.json(
         { success: false, error: 'ไม่สามารถแก้ไขบัญชี Owner ผ่าน API ได้' },
         400,
@@ -248,7 +255,10 @@ export function createUsersRoutes({
     if (!existing) {
       return c.json({ success: false, error: 'ไม่พบบัญชีผู้ใช้นี้' }, 404);
     }
-    if (existing.username.toLowerCase() === 'owner') {
+    if (
+      existing.username.toLowerCase() === 'owner' ||
+      existing.username.toLowerCase() === security.getOwnerUsername().toLowerCase()
+    ) {
       return c.json(
         { success: false, error: 'ไม่สามารถลบบัญชี Owner ได้' },
         400,

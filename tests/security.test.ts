@@ -1,5 +1,8 @@
 import { afterEach, describe, expect, test } from 'bun:test';
-import { SecurityManager } from '../src/server/middleware/auth.ts';
+import {
+  DEFAULT_SESSION_TTL_SECONDS,
+  SecurityManager,
+} from '../src/server/middleware/auth.ts';
 import { isOriginAllowed } from '../src/server/middleware/origin.ts';
 
 describe('SecurityManager & Origin guard', () => {
@@ -112,5 +115,48 @@ describe('SecurityManager & Origin guard', () => {
         port: 0,
       }),
     ).toBe(true);
+  });
+
+  test('supports custom ownerUsername, 30-day default TTL, and role-based revocation', () => {
+    expect(DEFAULT_SESSION_TTL_SECONDS).toBe(30 * 24 * 60 * 60);
+
+    const sec = new SecurityManager('owner-pass', {
+      ownerUsername: 'earth',
+      cleanupIntervalMs: 0,
+    });
+    managers.push(sec);
+
+    const byCustom = sec.attemptLogin('owner-pass', '127.0.0.1', 'Earth');
+    expect(byCustom.ok).toBe(true);
+    if (!byCustom.ok) return;
+    expect(byCustom.user).toEqual({ username: 'earth', role: 'owner' });
+
+    const byOwnerAlias = sec.attemptLogin('owner-pass', '127.0.0.1', 'owner');
+    expect(byOwnerAlias.ok).toBe(true);
+    if (!byOwnerAlias.ok) return;
+    expect(byOwnerAlias.user).toEqual({ username: 'earth', role: 'owner' });
+
+    const byBlank = sec.attemptLogin('owner-pass', '127.0.0.1');
+    expect(byBlank.ok).toBe(true);
+    if (!byBlank.ok) return;
+
+    // Revoke other owner sessions except byCustom.token
+    const revoked = sec.revokeSessionsByRole('owner', byCustom.token);
+    expect(revoked).toBe(2);
+
+    expect(
+      sec.validateRequest(
+        new Request('http://127.0.0.1:3090/api/auth/session', {
+          headers: { Cookie: `dashboard_session=${byCustom.token}` },
+        }),
+      ),
+    ).not.toBeNull();
+    expect(
+      sec.validateRequest(
+        new Request('http://127.0.0.1:3090/api/auth/session', {
+          headers: { Cookie: `dashboard_session=${byOwnerAlias.token}` },
+        }),
+      ),
+    ).toBeNull();
   });
 });

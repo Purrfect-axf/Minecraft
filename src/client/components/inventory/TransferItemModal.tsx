@@ -79,7 +79,7 @@ export function TransferItemModal({
       }}
     >
       <div className="modal-box max-w-md p-5 overflow-hidden">
-        <div className="flex items-center justify-between gap-3 pb-3 border-b border-slate-800">
+        <div className="flex items-center justify-between gap-3 pb-3 border-b border-[var(--border-default)]">
           <div className="flex items-center gap-2.5 min-w-0">
             <MinecraftItemIcon
               itemId={item.id}
@@ -125,7 +125,7 @@ export function TransferItemModal({
                     className={`px-2.5 py-1 rounded-full text-xs border transition-colors ${
                       targetPlayer === name
                         ? 'border-emerald-400 bg-emerald-500/20 text-emerald-200'
-                        : 'border-slate-700 bg-[#0d1218] text-slate-300 hover:border-slate-500'
+                        : 'border-[var(--border-default)] bg-[var(--bg-input)] text-slate-300 hover:border-slate-500'
                     }`}
                   >
                     {name}
@@ -221,7 +221,7 @@ export function TransferItemModal({
             </div>
           </div>
 
-          <div className="flex items-center justify-end gap-2 pt-2 border-t border-slate-800">
+          <div className="flex items-center justify-end gap-2 pt-2 border-t border-[var(--border-default)]">
             <TactileButton
               type="button"
               className="btn btn-sm btn-secondary"
@@ -237,7 +237,7 @@ export function TransferItemModal({
               disabled={!safeTarget || isTargetSelf}
             >
               <Icons.Send size={14} />
-              <span>ถัดไป: ยืนยันการโอน</span>
+              <span>ยืนยันโอน</span>
             </TactileButton>
           </div>
         </form>
