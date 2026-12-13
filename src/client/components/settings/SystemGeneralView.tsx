@@ -6,6 +6,7 @@ import type {
   ConfirmDialogRequest,
   ConfirmDialogResult,
 } from '../ConfirmDialog.tsx';
+import { FolderPickerModal } from '../FolderPickerModal.tsx';
 import { TactileButton } from '../UiPrimitives.tsx';
 
 export function SystemGeneralView({
@@ -37,6 +38,7 @@ export function SystemGeneralView({
   const [showPasswords, setShowPasswords] = useState(false);
   const [changingPassword, setChangingPassword] = useState(false);
   const [passwordError, setPasswordError] = useState('');
+  const [folderPickerOpen, setFolderPickerOpen] = useState(false);
 
   const applyLoadedSettings = (info: SystemSettingsInfo) => {
     setSettings(info);
@@ -319,14 +321,24 @@ export function SystemGeneralView({
             <label className="block text-slate-300 font-medium mb-1">
               โฟลเดอร์เซิร์ฟเวอร์
             </label>
-            <input
-              type="text"
-              required
-              value={serversPath}
-              onChange={(e) => setServersPath(e.target.value)}
-              placeholder="C:\MinecraftServers"
-              className="field-input w-full font-mono"
-            />
+            <div className="flex items-center gap-2">
+              <input
+                type="text"
+                required
+                value={serversPath}
+                onChange={(e) => setServersPath(e.target.value)}
+                placeholder="C:\MinecraftServers"
+                className="field-input flex-1 min-w-0 font-mono"
+              />
+              <TactileButton
+                type="button"
+                className="btn btn-secondary btn-sm shrink-0"
+                onClick={() => setFolderPickerOpen(true)}
+              >
+                <Icons.Folder size={14} />
+                <span>เลือกโฟลเดอร์</span>
+              </TactileButton>
+            </div>
             <span className="text-[11px] text-amber-300/90 mt-1 block">
               * ปิดเซิร์ฟทั้งหมดก่อนย้ายโฟลเดอร์
             </span>
@@ -519,6 +531,17 @@ export function SystemGeneralView({
           </div>
         </form>
       </section>
+
+      <FolderPickerModal
+        open={folderPickerOpen}
+        scope="local"
+        mode="folder"
+        title="เลือกโฟลเดอร์เก็บเซิร์ฟเวอร์"
+        description="เลือกโฟลเดอร์เก็บเซิร์ฟเวอร์ Minecraft ของเครื่องนี้"
+        initialPath={serversPath}
+        onSelect={(picked) => setServersPath(picked)}
+        onClose={() => setFolderPickerOpen(false)}
+      />
     </div>
   );
 }

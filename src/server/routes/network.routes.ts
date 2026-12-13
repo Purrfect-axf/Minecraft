@@ -39,6 +39,9 @@ export function createNetworkRoutes({
       const body = await readJsonBody<{
         publicAddress?: unknown;
         welcomeNote?: unknown;
+        publicJoinEnabled?: unknown;
+        publicJoinAllowModpack?: unknown;
+        regeneratePublicToken?: unknown;
       }>(c);
       try {
         const shareConfig = await networkService.saveShareConfig(
@@ -47,6 +50,9 @@ export function createNetworkRoutes({
         );
         recordAudit(db, c, 'network.share_config', serverName, {
           publicAddress: shareConfig.publicAddress,
+          publicJoinEnabled: shareConfig.publicJoinEnabled,
+          publicJoinAllowModpack: shareConfig.publicJoinAllowModpack,
+          regeneratedPublicToken: body.regeneratePublicToken === true,
         });
         return c.json({ success: true, shareConfig });
       } catch (e) {

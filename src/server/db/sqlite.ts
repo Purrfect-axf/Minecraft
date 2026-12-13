@@ -155,6 +155,9 @@ export class DashboardDatabase {
         server_name TEXT PRIMARY KEY,
         public_address TEXT NOT NULL DEFAULT '',
         welcome_note TEXT NOT NULL DEFAULT '',
+        public_join_enabled INTEGER NOT NULL DEFAULT 0,
+        public_join_token TEXT NOT NULL DEFAULT '',
+        public_join_allow_modpack INTEGER NOT NULL DEFAULT 1,
         updated_at TEXT NOT NULL
       );
 
@@ -188,6 +191,30 @@ export class DashboardDatabase {
       CREATE INDEX IF NOT EXISTS idx_dashboard_sessions_user
         ON dashboard_sessions (username);
     `);
+
+    // Backward-compatible migration for server_network_config public join columns
+    const netCols = this.db
+      .prepare('PRAGMA table_info(server_network_config)')
+      .all() as Array<{ name: string }>;
+    const existingNetCols = new Set(netCols.map((c) => c.name));
+    if (!existingNetCols.has('public_join_enabled')) {
+      this.db.exec(
+        'ALTER TABLE server_network_config ADD COLUMN public_join_enabled INTEGER NOT NULL DEFAULT 0;',
+      );
+    }
+    if (!existingNetCols.has('public_join_token')) {
+      this.db.exec(
+        "ALTER TABLE server_network_config ADD COLUMN public_join_token TEXT NOT NULL DEFAULT '';",
+      );
+    }
+    if (!existingNetCols.has('public_join_allow_modpack')) {
+      this.db.exec(
+        'ALTER TABLE server_network_config ADD COLUMN public_join_allow_modpack INTEGER NOT NULL DEFAULT 1;',
+      );
+    }
+    this.db.exec(
+      'CREATE INDEX IF NOT EXISTS idx_server_network_public_token ON server_network_config (public_join_token);',
+    );
   }
 
   insertTelemetry(
@@ -1076,10 +1103,31 @@ export class DashboardDatabase {
     return res.changes;
   }
 
+  private mapServerNetworkConfigRow(row: {
+    server_name: string;
+    public_address: string;
+    welcome_note: string;
+    public_join_enabled: number;
+    public_join_token: string;
+    public_join_allow_modpack: number;
+    updated_at: string;
+  }): NetworkShareConfig {
+    return {
+      serverName: row.server_name,
+      publicAddress: row.public_address || '',
+      welcomeNote: row.welcome_note || '',
+      publicJoinEnabled: Boolean(row.public_join_enabled),
+      publicJoinToken: row.public_join_token || '',
+      publicJoinAllowModpack: row.public_join_allow_modpack !== 0,
+      updatedAt: row.updated_at || null,
+    };
+  }
+
   getServerNetworkConfig(serverName: string): NetworkShareConfig {
     const row = this.db
       .prepare(
-        `SELECT server_name, public_address, welcome_note, updated_at
+        `SELECT server_name, public_address, welcome_note,
+                public_join_enabled, public_join_token, public_join_allow_modpack, updated_at
          FROM server_network_config
          WHERE server_name = ?`,
       )
@@ -1088,6 +1136,9 @@ export class DashboardDatabase {
           server_name: string;
           public_address: string;
           welcome_note: string;
+          public_join_enabled: number;
+          public_join_token: string;
+          public_join_allow_modpack: number;
           updated_at: string;
         }
       | undefined;
@@ -1097,39 +1148,63 @@ export class DashboardDatabase {
         serverName,
         publicAddress: '',
         welcomeNote: '',
+        publicJoinEnabled: false,
+        publicJoinToken: '',
+        publicJoinAllowModpack: true,
         updatedAt: null,
       };
     }
 
-    return {
-      serverName: row.server_name,
-      publicAddress: row.public_address || '',
-      welcomeNote: row.welcome_note || '',
-      updatedAt: row.updated_at || null,
-    };
+    return this.mapServerNetworkConfigRow(row);
+  }
+
+  getServerNetworkConfigByPublicToken(token: string): NetworkShareConfig | null {
+    const clean = String(token || '').trim();
+    if (!clean) return null;
+    const row = this.db
+      .prepare(
+        `SELECT server_name, public_address, welcome_note,
+                public_join_enabled, public_join_token, public_join_allow_modpack, updated_at
+         FROM server_network_config
+         WHERE public_join_enabled = 1 AND public_join_token = ?
+         LIMIT 1`,
+      )
+      .get(clean) as
+      | {
+          server_name: string;
+          public_address: string;
+          welcome_note: string;
+          public_join_enabled: number;
+          public_join_token: string;
+          public_join_allow_modpack: number;
+          updated_at: string;
+        }
+      | undefined;
+
+    if (!row || !row.public_join_token) return null;
+    return this.mapServerNetworkConfigRow(row);
   }
 
   getAllServerNetworkConfigs(): Map<string, NetworkShareConfig> {
     const rows = this.db
       .prepare(
-        `SELECT server_name, public_address, welcome_note, updated_at
+        `SELECT server_name, public_address, welcome_note,
+                public_join_enabled, public_join_token, public_join_allow_modpack, updated_at
          FROM server_network_config`,
       )
       .all() as Array<{
       server_name: string;
       public_address: string;
       welcome_note: string;
+      public_join_enabled: number;
+      public_join_token: string;
+      public_join_allow_modpack: number;
       updated_at: string;
     }>;
 
     const map = new Map<string, NetworkShareConfig>();
     for (const row of rows) {
-      map.set(row.server_name, {
-        serverName: row.server_name,
-        publicAddress: row.public_address || '',
-        welcomeNote: row.welcome_note || '',
-        updatedAt: row.updated_at || null,
-      });
+      map.set(row.server_name, this.mapServerNetworkConfigRow(row));
     }
     return map;
   }
@@ -1139,6 +1214,9 @@ export class DashboardDatabase {
     updates: {
       publicAddress?: string;
       welcomeNote?: string;
+      publicJoinEnabled?: boolean;
+      publicJoinToken?: string;
+      publicJoinAllowModpack?: boolean;
     },
   ): NetworkShareConfig {
     const existing = this.getServerNetworkConfig(serverName);
@@ -1150,19 +1228,47 @@ export class DashboardDatabase {
       updates.welcomeNote !== undefined
         ? updates.welcomeNote
         : existing.welcomeNote;
+    const publicJoinEnabled =
+      updates.publicJoinEnabled !== undefined
+        ? Boolean(updates.publicJoinEnabled)
+        : existing.publicJoinEnabled;
+    const publicJoinAllowModpack =
+      updates.publicJoinAllowModpack !== undefined
+        ? Boolean(updates.publicJoinAllowModpack)
+        : existing.publicJoinAllowModpack;
+    let publicJoinToken =
+      updates.publicJoinToken !== undefined
+        ? String(updates.publicJoinToken || '').trim()
+        : existing.publicJoinToken;
+
+    if (publicJoinEnabled && !publicJoinToken) {
+      publicJoinToken = crypto.randomBytes(16).toString('base64url');
+    }
 
     const now = new Date().toISOString();
     this.db
       .prepare(
         `INSERT INTO server_network_config (
-          server_name, public_address, welcome_note, updated_at
-        ) VALUES (?, ?, ?, ?)
+          server_name, public_address, welcome_note,
+          public_join_enabled, public_join_token, public_join_allow_modpack, updated_at
+        ) VALUES (?, ?, ?, ?, ?, ?, ?)
         ON CONFLICT(server_name) DO UPDATE SET
           public_address = excluded.public_address,
           welcome_note = excluded.welcome_note,
+          public_join_enabled = excluded.public_join_enabled,
+          public_join_token = excluded.public_join_token,
+          public_join_allow_modpack = excluded.public_join_allow_modpack,
           updated_at = excluded.updated_at`,
       )
-      .run(serverName, publicAddress, welcomeNote, now);
+      .run(
+        serverName,
+        publicAddress,
+        welcomeNote,
+        publicJoinEnabled ? 1 : 0,
+        publicJoinToken,
+        publicJoinAllowModpack ? 1 : 0,
+        now,
+      );
 
     return this.getServerNetworkConfig(serverName);
   }

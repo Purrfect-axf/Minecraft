@@ -1,4 +1,4 @@
-import React, { useMemo, useState } from 'react';
+import React, { useMemo, useRef, useState } from 'react';
 import type {
   ContentUpdateInfo,
   InstalledContentItem,
@@ -10,7 +10,7 @@ import type {
   ConfirmDialogRequest,
   ConfirmDialogResult,
 } from '../ConfirmDialog.tsx';
-import { TactileButton } from '../UiPrimitives.tsx';
+import { GpuProgressBar, TactileButton } from '../UiPrimitives.tsx';
 import { ClientExportModal } from './ClientExportModal.tsx';
 import { formatBytes } from './content-utils.tsx';
 
@@ -25,6 +25,15 @@ export interface InstalledResourcePackInfo {
 }
 
 type FolderFilter = 'all' | 'mods' | 'plugins' | 'datapacks';
+
+const PLUGIN_LOADERS = new Set([
+  'paper',
+  'purpur',
+  'spigot',
+  'bukkit',
+  'folia',
+  'velocity',
+]);
 
 function extractResourcePackFileName(url: string | null): string {
   if (!url) return 'resourcepack.zip';
@@ -41,6 +50,7 @@ function extractResourcePackFileName(url: string | null): string {
 export function InstalledContentView({
   serverName,
   serverSummary,
+  serverLoader = '',
   items,
   resourcePack,
   loading,
@@ -51,6 +61,7 @@ export function InstalledContentView({
 }: {
   serverName: string;
   serverSummary: ServerSummary | null;
+  serverLoader?: string;
   items: InstalledContentItem[];
   resourcePack: InstalledResourcePackInfo | null;
   loading: boolean;
@@ -67,6 +78,20 @@ export function InstalledContentView({
   const [updatingKeys, setUpdatingKeys] = useState<Set<string>>(new Set());
   const [deletingKeys, setDeletingKeys] = useState<Set<string>>(new Set());
   const [exportOpen, setExportOpen] = useState(false);
+
+  const [dragActive, setDragActive] = useState(false);
+  const [uploadProgress, setUploadProgress] = useState<{
+    current: number;
+    total: number;
+    fileName: string;
+  } | null>(null);
+  const [bulkUpdateProgress, setBulkUpdateProgress] = useState<{
+    current: number;
+    total: number;
+    title: string;
+  } | null>(null);
+  const jarInputRef = useRef<HTMLInputElement | null>(null);
+  const dragCounterRef = useRef(0);
 
   const counts = useMemo(() => {
     let mods = 0;
@@ -93,6 +118,157 @@ export function InstalledContentView({
       );
     });
   }, [items, folderFilter, searchQuery]);
+
+  const isPluginServer = PLUGIN_LOADERS.has(
+    (serverLoader || serverSummary?.loader || '').toLowerCase(),
+  );
+
+  const uploadTargetFolder: 'mods' | 'plugins' | null =
+    folderFilter === 'plugins'
+      ? 'plugins'
+      : folderFilter === 'mods'
+        ? 'mods'
+        : folderFilter === 'all'
+          ? isPluginServer
+            ? 'plugins'
+            : 'mods'
+          : null;
+
+  const updatableItems = useMemo(
+    () =>
+      items
+        .map((item) => ({
+          item,
+          update: updatesByKey[`${item.folder}:${item.fileName}`],
+        }))
+        .filter(
+          (
+            entry,
+          ): entry is {
+            item: InstalledContentItem;
+            update: ContentUpdateInfo;
+          } =>
+            Boolean(
+              entry.update?.hasUpdate &&
+                entry.item.provider === 'modrinth' &&
+                entry.item.projectId,
+            ),
+        ),
+    [items, updatesByKey],
+  );
+
+  const handleUploadJarFiles = async (rawFiles: FileList | File[]) => {
+    if (!uploadTargetFolder || uploadProgress) return;
+    const list = Array.from(rawFiles);
+    if (list.length === 0) return;
+
+    const jarFiles = list.filter((f) => f.name.toLowerCase().endsWith('.jar'));
+    const skippedCount = list.length - jarFiles.length;
+    if (skippedCount > 0) {
+      onToast(
+        'warning',
+        `ข้ามไฟล์ที่ไม่ใช่ .jar จำนวน ${skippedCount} ไฟล์`,
+      );
+    }
+    if (jarFiles.length === 0) return;
+
+    let successCount = 0;
+    let failCount = 0;
+
+    for (let i = 0; i < jarFiles.length; i++) {
+      const file = jarFiles[i];
+      setUploadProgress({
+        current: i + 1,
+        total: jarFiles.length,
+        fileName: file.name,
+      });
+      try {
+        const fd = new FormData();
+        fd.append('serverName', serverName);
+        fd.append('subPath', uploadTargetFolder);
+        fd.append('file', file);
+        await apiPost('/api/files/upload', fd);
+        successCount++;
+      } catch (err) {
+        failCount++;
+        onToast('error', `อัปโหลด "${file.name}" ไม่สำเร็จ: ${(err as Error).message}`);
+      }
+    }
+
+    setUploadProgress(null);
+    if (jarInputRef.current) {
+      jarInputRef.current.value = '';
+    }
+
+    if (successCount > 0) {
+      await onRefresh();
+      onToast(
+        failCount > 0 ? 'warning' : 'success',
+        failCount > 0
+          ? `อัปโหลดเข้า ${uploadTargetFolder}/ สำเร็จ ${successCount} ไฟล์, ล้มเหลว ${failCount} ไฟล์`
+          : `อัปโหลดเข้า ${uploadTargetFolder}/ สำเร็จ ${successCount} ไฟล์`,
+      );
+    }
+  };
+
+  const handleUpdateAll = async () => {
+    if (bulkUpdateProgress || checkingUpdates || updatableItems.length === 0) {
+      return;
+    }
+
+    const targets = [...updatableItems];
+    let successCount = 0;
+    let failCount = 0;
+
+    for (let i = 0; i < targets.length; i++) {
+      const { item, update } = targets[i];
+      if (!item.projectId) continue;
+      const key = `${item.folder}:${item.fileName}`;
+
+      setBulkUpdateProgress({
+        current: i + 1,
+        total: targets.length,
+        title: item.title || item.fileName,
+      });
+      setUpdatingKeys((prev) => new Set(prev).add(key));
+
+      try {
+        await apiPost('/api/content/install', {
+          serverName,
+          provider: item.provider || 'modrinth',
+          projectId: item.projectId,
+          versionId: update.latestVersionId,
+          replaceOldFileName: item.fileName,
+        });
+        setUpdatesByKey((prev) => {
+          const next = { ...prev };
+          delete next[key];
+          return next;
+        });
+        successCount++;
+      } catch {
+        failCount++;
+      } finally {
+        setUpdatingKeys((prev) => {
+          const next = new Set(prev);
+          next.delete(key);
+          return next;
+        });
+      }
+    }
+
+    setBulkUpdateProgress(null);
+    await onRefresh();
+
+    if (failCount === 0) {
+      onToast('success', `อัปเดตทั้งหมดสำเร็จ ${successCount} รายการ`);
+    } else {
+      onToast(
+        'warning',
+        `อัปเดตสำเร็จ ${successCount} รายการ, ล้มเหลว ${failCount} รายการ`,
+      );
+    }
+  };
 
   const handleCheckUpdates = async () => {
     if (checkingUpdates) return;
@@ -277,27 +453,151 @@ export function InstalledContentView({
         </div>
 
         <div className="flex flex-wrap items-center gap-2 w-full sm:w-auto">
-          <TactileButton
-            type="button"
-            className="btn btn-primary btn-sm flex-1 sm:flex-initial"
-            onClick={() => setExportOpen(true)}
-          >
-            <Icons.Download size={14} />
-            <span>ส่งออก .mrpack</span>
-          </TactileButton>
+          {updatableItems.length > 0 ? (
+            <TactileButton
+              type="button"
+              className="btn btn-primary btn-sm flex-1 sm:flex-initial tabular-nums"
+              pending={bulkUpdateProgress !== null}
+              pendingText={
+                bulkUpdateProgress
+                  ? `กำลังอัปเดต ${bulkUpdateProgress.current}/${bulkUpdateProgress.total}...`
+                  : undefined
+              }
+              disabled={checkingUpdates}
+              onClick={() => void handleUpdateAll()}
+            >
+              <Icons.ArrowUpCircle size={14} />
+              <span>อัปเดตทั้งหมด ({updatableItems.length})</span>
+            </TactileButton>
+          ) : null}
 
           <TactileButton
             type="button"
             className="btn btn-secondary btn-sm flex-1 sm:flex-initial"
             pending={checkingUpdates}
             pendingText="กำลังเช็ก..."
+            disabled={bulkUpdateProgress !== null}
             onClick={handleCheckUpdates}
           >
             <Icons.Refresh size={14} />
             <span>เช็กอัปเดต</span>
           </TactileButton>
+
+          <TactileButton
+            type="button"
+            className="btn btn-secondary btn-sm flex-1 sm:flex-initial"
+            onClick={() => setExportOpen(true)}
+          >
+            <Icons.Download size={14} />
+            <span>ส่งออก .mrpack</span>
+          </TactileButton>
         </div>
       </div>
+
+      {bulkUpdateProgress ? (
+        <div className="rounded-lg border border-blue-500/35 bg-[var(--bg-secondary)] px-3.5 py-2.5 space-y-1.5 text-xs">
+          <div className="flex items-center justify-between gap-2 text-blue-200">
+            <span className="truncate">
+              กำลังอัปเดต {bulkUpdateProgress.current}/{bulkUpdateProgress.total}:{' '}
+              <strong>{bulkUpdateProgress.title}</strong>
+            </span>
+            <span className="tabular-nums shrink-0">
+              {Math.round(
+                (bulkUpdateProgress.current / bulkUpdateProgress.total) * 100,
+              )}
+              %
+            </span>
+          </div>
+          <GpuProgressBar
+            percent={
+              (bulkUpdateProgress.current / bulkUpdateProgress.total) * 100
+            }
+            label="ความคืบหน้าอัปเดตทั้งหมด"
+          />
+        </div>
+      ) : null}
+
+      {/* Drag & Drop .jar Upload Zone */}
+      {uploadTargetFolder ? (
+        <div
+          onDragEnter={(e) => {
+            e.preventDefault();
+            e.stopPropagation();
+            dragCounterRef.current += 1;
+            setDragActive(true);
+          }}
+          onDragOver={(e) => {
+            e.preventDefault();
+            e.stopPropagation();
+          }}
+          onDragLeave={(e) => {
+            e.preventDefault();
+            e.stopPropagation();
+            dragCounterRef.current = Math.max(0, dragCounterRef.current - 1);
+            if (dragCounterRef.current === 0) {
+              setDragActive(false);
+            }
+          }}
+          onDrop={(e) => {
+            e.preventDefault();
+            e.stopPropagation();
+            dragCounterRef.current = 0;
+            setDragActive(false);
+            if (e.dataTransfer?.files?.length) {
+              void handleUploadJarFiles(e.dataTransfer.files);
+            }
+          }}
+          className={`rounded-xl border border-dashed px-4 py-3 transition-colors ${
+            dragActive
+              ? 'border-[var(--accent-primary)] bg-[var(--accent-soft)]'
+              : 'border-[var(--border-default)] bg-[var(--bg-input)]'
+          }`}
+        >
+          <input
+            ref={jarInputRef}
+            type="file"
+            accept=".jar"
+            multiple
+            className="hidden"
+            onChange={(e) => {
+              if (e.target.files?.length) {
+                void handleUploadJarFiles(e.target.files);
+              }
+            }}
+          />
+
+          <div className="flex flex-wrap items-center justify-between gap-2.5 text-xs">
+            <div className="flex items-center gap-2.5 min-w-0 text-[var(--text-secondary)]">
+              <Icons.Upload size={16} className="text-[var(--accent-light)] shrink-0" />
+              <span className="truncate">
+                {uploadProgress
+                  ? `กำลังอัปโหลด ${uploadProgress.current}/${uploadProgress.total}: ${uploadProgress.fileName}`
+                  : `ลากไฟล์ .jar มาวางที่นี่ เพื่อลงใน ${uploadTargetFolder}/`}
+              </span>
+            </div>
+
+            <TactileButton
+              type="button"
+              className="btn btn-xs btn-secondary shrink-0"
+              pending={uploadProgress !== null}
+              pendingText="กำลังอัปโหลด..."
+              onClick={() => jarInputRef.current?.click()}
+            >
+              <Icons.Upload size={13} />
+              <span>เลือกไฟล์</span>
+            </TactileButton>
+          </div>
+
+          {uploadProgress ? (
+            <div className="mt-2">
+              <GpuProgressBar
+                percent={(uploadProgress.current / uploadProgress.total) * 100}
+                label="ความคืบหน้าการอัปโหลด"
+              />
+            </div>
+          ) : null}
+        </div>
+      ) : null}
 
       {/* Search Bar */}
       <div className="relative">
@@ -543,6 +843,7 @@ export function InstalledContentView({
                       className="btn btn-primary btn-sm"
                       pending={isUpdating}
                       pendingText="กำลังอัปเดต..."
+                      disabled={bulkUpdateProgress !== null || isDeleting || isToggling}
                       onClick={() => handleOneClickUpdate(item, updateInfo)}
                     >
                       <Icons.ArrowUpCircle size={14} />

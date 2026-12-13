@@ -1,3 +1,4 @@
+import crypto from 'node:crypto';
 import fs from 'node:fs';
 import net from 'node:net';
 import path from 'node:path';
@@ -131,6 +132,9 @@ export class NetworkService {
     input: {
       publicAddress?: unknown;
       welcomeNote?: unknown;
+      publicJoinEnabled?: unknown;
+      publicJoinAllowModpack?: unknown;
+      regeneratePublicToken?: unknown;
     },
   ): Promise<NetworkShareConfig> {
     this.assertServerExists(serverName);
@@ -138,6 +142,9 @@ export class NetworkService {
     const updates: {
       publicAddress?: string;
       welcomeNote?: string;
+      publicJoinEnabled?: boolean;
+      publicJoinToken?: string;
+      publicJoinAllowModpack?: boolean;
     } = {};
 
     if (input.publicAddress !== undefined) {
@@ -152,6 +159,18 @@ export class NetworkService {
         .replace(/[\r\n\0\x00-\x1f\x7f]/g, ' ')
         .trim()
         .slice(0, 240);
+    }
+
+    if (input.publicJoinEnabled !== undefined) {
+      updates.publicJoinEnabled = Boolean(input.publicJoinEnabled);
+    }
+
+    if (input.publicJoinAllowModpack !== undefined) {
+      updates.publicJoinAllowModpack = Boolean(input.publicJoinAllowModpack);
+    }
+
+    if (input.regeneratePublicToken === true) {
+      updates.publicJoinToken = crypto.randomBytes(16).toString('base64url');
     }
 
     const saved = this.db.upsertServerNetworkConfig(serverName, updates);

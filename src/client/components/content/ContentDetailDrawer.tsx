@@ -1346,7 +1346,7 @@ export function ContentDetailDrawer({
                     disabled={!selectedVersion}
                     onClick={handleInstallSelected}
                   >
-                    <Icons.Zap size={15} />
+                    <Icons.Download size={15} />
                     <span>
                       {selectedVersion
                         ? requiredDeps.length > 0 && selectedDepIds.size === 0

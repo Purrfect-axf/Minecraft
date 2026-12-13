@@ -36,6 +36,7 @@ import {
 } from './components/ConfirmDialog.tsx';
 import { CreateServerWizard } from './components/CreateServerWizard.tsx';
 import { OverviewTab } from './components/OverviewTab.tsx';
+import { PublicJoinPage } from './components/PublicJoinPage.tsx';
 import type { SettingsSubTab } from './components/SettingsTab.tsx';
 import { SetupWizard } from './components/SetupWizard.tsx';
 import type { SystemSettingsSubTab } from './components/SystemSettingsView.tsx';
@@ -113,7 +114,20 @@ const DEFAULT_PERMISSIONS: DashboardPermissions = {
   canManageUsers: true,
 };
 
+const PUBLIC_JOIN_PATH_RE = /^\/join\/([A-Za-z0-9_-]{12,64})\/?$/;
+
 export default function App() {
+  const match =
+    typeof window !== 'undefined'
+      ? window.location.pathname.match(PUBLIC_JOIN_PATH_RE)
+      : null;
+  if (match) {
+    return <PublicJoinPage token={match[1]} />;
+  }
+  return <DashboardApp />;
+}
+
+function DashboardApp() {
   const [authReady, setAuthReady] = useState(false);
   const [setupStatus, setSetupStatus] = useState<SetupStatus | null>(null);
   const [authenticated, setAuthenticated] = useState(false);
@@ -1057,6 +1071,7 @@ export default function App() {
               <SettingsTab
                 serverName={activeServer}
                 summary={activeSummary}
+                activeJob={activeJob}
                 currentUser={currentUser}
                 permissions={permissions}
                 requestedSubTab={requestedSettingsSubTab}

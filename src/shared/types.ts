@@ -184,7 +184,8 @@ export interface JobProgress {
     | 'backup'
     | 'content_install'
     | 'modpack_install'
-    | 'upgrade';
+    | 'upgrade'
+    | 'java_install';
   serverName: string;
   status: 'pending' | 'downloading' | 'installing' | 'configuring' | 'running' | 'done' | 'error';
   step: string;
@@ -739,7 +740,58 @@ export interface NetworkShareConfig {
   serverName: string;
   publicAddress: string;
   welcomeNote: string;
+  publicJoinEnabled: boolean;
+  publicJoinToken: string;
+  publicJoinAllowModpack: boolean;
   updatedAt: string | null;
+}
+
+export interface PublicJoinModItem {
+  title: string;
+  versionNumber: string | null;
+  provider: string;
+}
+
+export interface PublicJoinInfo {
+  serverName: string;
+  state: ServerLifecycleState;
+  loader: string;
+  gameVersion: string;
+  playersOnline: number;
+  playersMax: number;
+  motd: string;
+  connectAddress: string;
+  radminAddress: string | null;
+  lanAddress: string;
+  welcomeNote: string;
+  hasIcon: boolean;
+  modpackAvailable: boolean;
+  clientModCount: number;
+  mods: PublicJoinModItem[];
+}
+
+export interface JavaRuntimeInfo {
+  id: string;
+  path: string;
+  major: number;
+  versionText: string;
+  source: 'managed' | 'system' | 'detected';
+  label: string;
+}
+
+export interface ServerJavaStatus {
+  serverName: string;
+  gameVersion: string;
+  loader: string;
+  requiredMinMajor: number;
+  recommendedMajor: number;
+  maxMajor?: number;
+  configuredJavaPath: string;
+  resolvedRuntime: JavaRuntimeInfo | null;
+  compatible: boolean;
+  warning: string | null;
+  runtimes: JavaRuntimeInfo[];
+  installableMajors: number[];
 }
 
 export interface ServerNetworkStatus {
@@ -937,4 +989,35 @@ export interface SystemSettingsInfo {
   lanIp: string;
   discoveryEnabled: boolean;
   discoveryPort: number;
+}
+
+export interface HostFsEntry {
+  name: string;
+  path: string;
+  isDrive?: boolean;
+  hasJava?: boolean;
+}
+
+export interface HostFsBreadcrumb {
+  label: string;
+  path: string;
+}
+
+export interface HostFsQuickPath {
+  label: string;
+  path: string;
+  kind: 'servers' | 'app' | 'home' | 'desktop' | 'documents' | 'java';
+}
+
+export interface HostFsListResponse {
+  success: true;
+  platform: string;
+  currentPath: string;
+  parentPath: string | null;
+  isRoot: boolean;
+  hasJava: boolean;
+  breadcrumbs: HostFsBreadcrumb[];
+  quickPaths: HostFsQuickPath[];
+  entries: HostFsEntry[];
+  truncated: boolean;
 }

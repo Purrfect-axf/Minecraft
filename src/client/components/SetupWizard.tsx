@@ -7,6 +7,7 @@ import type {
 } from '../../shared/types.ts';
 import { apiPost } from '../lib/api.ts';
 import { Icons } from '../lib/icons.tsx';
+import { FolderPickerModal } from './FolderPickerModal.tsx';
 import { TactileButton } from './UiPrimitives.tsx';
 
 export interface SetupCompletedPayload {
@@ -39,6 +40,7 @@ export function SetupWizard({
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState('');
   const [result, setResult] = useState<SetupCompleteResponse | null>(null);
+  const [folderPickerOpen, setFolderPickerOpen] = useState(false);
 
   const detectedInvite = status.detectedInvite;
 
@@ -259,15 +261,25 @@ export function SetupWizard({
               >
                 โฟลเดอร์เซิร์ฟเวอร์
               </label>
-              <input
-                id="setup-serverspath-input"
-                type="text"
-                className="input font-mono text-xs"
-                value={serversPath}
-                onChange={(e) => setServersPath(e.target.value)}
-                placeholder=".\servers"
-                required
-              />
+              <div className="flex items-center gap-2">
+                <input
+                  id="setup-serverspath-input"
+                  type="text"
+                  className="input font-mono text-xs flex-1 min-w-0"
+                  value={serversPath}
+                  onChange={(e) => setServersPath(e.target.value)}
+                  placeholder=".\servers"
+                  required
+                />
+                <TactileButton
+                  type="button"
+                  className="btn btn-secondary btn-sm shrink-0"
+                  onClick={() => setFolderPickerOpen(true)}
+                >
+                  <Icons.Folder size={14} />
+                  <span>เลือกโฟลเดอร์</span>
+                </TactileButton>
+              </div>
             </div>
 
             <label className="flex items-center gap-2.5 rounded-xl border border-slate-700/70 bg-slate-900/40 p-3 cursor-pointer">
@@ -422,6 +434,17 @@ export function SetupWizard({
           </div>
         )}
       </div>
+
+      <FolderPickerModal
+        open={folderPickerOpen}
+        scope="setup"
+        mode="folder"
+        title="เลือกโฟลเดอร์เก็บเซิร์ฟเวอร์"
+        description="เลือกโฟลเดอร์ที่จะใช้เก็บเซิร์ฟเวอร์ Minecraft บนเครื่องนี้"
+        initialPath={serversPath}
+        onSelect={(picked) => setServersPath(picked)}
+        onClose={() => setFolderPickerOpen(false)}
+      />
     </div>
   );
 }

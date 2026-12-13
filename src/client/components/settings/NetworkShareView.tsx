@@ -11,15 +11,21 @@ import {
   mapErrorMessage,
 } from '../../lib/api.ts';
 import { Icons } from '../../lib/icons.tsx';
+import type {
+  ConfirmDialogRequest,
+  ConfirmDialogResult,
+} from '../ConfirmDialog.tsx';
 import { TactileButton } from '../UiPrimitives.tsx';
 
 export function NetworkShareView({
   serverName,
   canManageServers = true,
+  onConfirm,
   onToast,
 }: {
   serverName: string;
   canManageServers?: boolean;
+  onConfirm?: (req: ConfirmDialogRequest) => Promise<ConfirmDialogResult>;
   onToast: (kind: 'success' | 'error' | 'warning' | 'info', msg: string) => void;
 }) {
   const [status, setStatus] = useState<ServerNetworkStatus | null>(null);
@@ -29,9 +35,10 @@ export function NetworkShareView({
   const [publicAddress, setPublicAddress] = useState('');
   const [welcomeNote, setWelcomeNote] = useState('');
   const [savingShare, setSavingShare] = useState(false);
+  const [savingPublicJoin, setSavingPublicJoin] = useState(false);
   const [exportBusy, setExportBusy] = useState(false);
   const [copiedKey, setCopiedKey] = useState<
-    'radmin' | 'lan' | 'custom' | 'primary' | 'invite' | null
+    'radmin' | 'lan' | 'custom' | 'primary' | 'invite' | 'joinUrl' | null
   >(null);
 
   const loadNetworkStatus = async (syncInputs = false) => {
@@ -65,7 +72,7 @@ export function NetworkShareView({
   }, [serverName]);
 
   const copyText = async (
-    key: 'radmin' | 'lan' | 'custom' | 'primary' | 'invite',
+    key: 'radmin' | 'lan' | 'custom' | 'primary' | 'invite' | 'joinUrl',
     text: string,
     toastMsg: string,
   ) => {
@@ -77,6 +84,50 @@ export function NetworkShareView({
     } catch {
       onToast('error', 'ไม่สามารถคัดลอกลง Clipboard ได้');
     }
+  };
+
+  const handleUpdatePublicJoin = async (
+    patch: {
+      publicJoinEnabled?: boolean;
+      publicJoinAllowModpack?: boolean;
+      regeneratePublicToken?: boolean;
+    },
+    successMsg: string,
+  ) => {
+    if (!canManageServers || savingPublicJoin) return;
+    setSavingPublicJoin(true);
+    try {
+      const res = await apiPut<{ shareConfig: ServerNetworkStatus['shareConfig'] }>(
+        `/api/servers/${encodeURIComponent(serverName)}/network/share-config`,
+        patch,
+      );
+      setStatus((prev) =>
+        prev ? { ...prev, shareConfig: res.shareConfig } : prev,
+      );
+      onToast('success', successMsg);
+    } catch (err) {
+      onToast('error', (err as Error).message);
+    } finally {
+      setSavingPublicJoin(false);
+    }
+  };
+
+  const handleRegenerateJoinToken = async () => {
+    if (!canManageServers || savingPublicJoin) return;
+    if (onConfirm) {
+      const ok = await onConfirm({
+        title: 'สร้างลิงก์ชวนเพื่อนใหม่',
+        description:
+          'ลิงก์ชวนเพื่อนอันเก่าจะใช้งานไม่ได้ทันที ต้องส่งลิงก์ใหม่ให้เพื่อนแทน ต้องการดำเนินการต่อหรือไม่?',
+        confirmLabel: 'สร้างลิงก์ใหม่',
+        variant: 'warning',
+      });
+      if (!ok.confirmed) return;
+    }
+    await handleUpdatePublicJoin(
+      { publicJoinEnabled: true, regeneratePublicToken: true },
+      'สร้างลิงก์ชวนเพื่อนใหม่แล้ว',
+    );
   };
 
   const handleSaveShare = async (e: React.FormEvent) => {
@@ -449,6 +500,135 @@ export function NetworkShareView({
             </div>
           )}
         </form>
+      </section>
+
+      {/* Card 3: Public Join Page (No-Login) */}
+      <section className="panel space-y-3.5 lg:col-span-2">
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <div>
+            <h2 className="text-base font-semibold m-0 flex items-center gap-2">
+              <Icons.Users size={17} className="text-blue-400" />
+              <span>หน้าชวนเพื่อน (ไม่ต้องล็อกอิน)</span>
+            </h2>
+            <p className="text-xs text-[var(--text-secondary)] m-0 mt-0.5">
+              แชร์ลิงก์ให้เพื่อนดู IP สถานะเซิร์ฟ และโหลดม็อด (.mrpack) ได้โดยไม่ต้องเข้าสู่ระบบ
+            </p>
+          </div>
+
+          <label className="content-toggle-wrap">
+            <button
+              type="button"
+              role="switch"
+              aria-checked={Boolean(status?.shareConfig.publicJoinEnabled)}
+              aria-label="เปิดหรือปิดหน้าชวนเพื่อนสาธารณะ"
+              disabled={!canManageServers || savingPublicJoin}
+              onClick={() =>
+                void handleUpdatePublicJoin(
+                  { publicJoinEnabled: !status?.shareConfig.publicJoinEnabled },
+                  !status?.shareConfig.publicJoinEnabled
+                    ? 'เปิดหน้าชวนเพื่อนแล้ว'
+                    : 'ปิดหน้าชวนเพื่อนแล้ว',
+                )
+              }
+              className={`content-toggle ${
+                status?.shareConfig.publicJoinEnabled ? 'is-on' : ''
+              } ${savingPublicJoin ? 'is-pending' : ''}`}
+            >
+              <span className="content-toggle-thumb" />
+            </button>
+            <span className="text-xs font-medium text-slate-200">
+              {status?.shareConfig.publicJoinEnabled ? 'เปิดใช้งาน' : 'ปิดอยู่'}
+            </span>
+          </label>
+        </div>
+
+        <label className="inline-flex items-center gap-2 text-xs text-slate-200 cursor-pointer select-none">
+          <input
+            type="checkbox"
+            disabled={!canManageServers || savingPublicJoin}
+            checked={status?.shareConfig.publicJoinAllowModpack ?? true}
+            onChange={(e) =>
+              void handleUpdatePublicJoin(
+                { publicJoinAllowModpack: e.target.checked },
+                e.target.checked
+                  ? 'อนุญาตให้เพื่อนโหลด .mrpack แล้ว'
+                  : 'ปิดการโหลด .mrpack บนหน้าชวนเพื่อนแล้ว',
+              )
+            }
+            className="rounded border-[var(--border-default)] accent-blue-500"
+          />
+          <span>อนุญาตโหลด .mrpack</span>
+        </label>
+
+        {status?.shareConfig.publicJoinEnabled && status.shareConfig.publicJoinToken ? (
+          (() => {
+            const joinUrl = `${window.location.origin}/join/${status.shareConfig.publicJoinToken}`;
+            return (
+              <div className="rounded-lg border border-[var(--border-default)] bg-[var(--bg-input)] p-3 space-y-2.5">
+                <div className="flex flex-col sm:flex-row sm:items-center gap-2">
+                  <input
+                    type="text"
+                    readOnly
+                    value={joinUrl}
+                    aria-label="ลิงก์หน้าชวนเพื่อน"
+                    onClick={(e) => e.currentTarget.select()}
+                    className="input mono text-xs flex-1"
+                  />
+                  <div className="flex flex-wrap items-center gap-2 shrink-0">
+                    <TactileButton
+                      type="button"
+                      className={`btn btn-sm ${
+                        copiedKey === 'joinUrl' ? 'btn-success' : 'btn-primary'
+                      }`}
+                      onClick={() =>
+                        void copyText(
+                          'joinUrl',
+                          joinUrl,
+                          'คัดลอกลิงก์ชวนเพื่อนแล้ว',
+                        )
+                      }
+                    >
+                      {copiedKey === 'joinUrl' ? (
+                        <Icons.Check size={14} />
+                      ) : (
+                        <Icons.Copy size={14} />
+                      )}
+                      <span>
+                        {copiedKey === 'joinUrl' ? 'คัดลอกแล้ว' : 'คัดลอกลิงก์'}
+                      </span>
+                    </TactileButton>
+
+                    <a
+                      href={joinUrl}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className="btn btn-sm btn-secondary no-underline"
+                    >
+                      <Icons.ExternalLink size={14} />
+                      <span>เปิดดู</span>
+                    </a>
+
+                    {canManageServers ? (
+                      <TactileButton
+                        type="button"
+                        className="btn btn-sm btn-warning"
+                        disabled={savingPublicJoin}
+                        onClick={() => void handleRegenerateJoinToken()}
+                      >
+                        <Icons.Refresh size={14} />
+                        <span>สร้างลิงก์ใหม่</span>
+                      </TactileButton>
+                    ) : null}
+                  </div>
+                </div>
+              </div>
+            );
+          })()
+        ) : (
+          <div className="text-xs text-[var(--text-muted)] rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-input)] px-3 py-2.5">
+            เปิดสวิตช์ด้านบนเพื่อสร้างลิงก์ชวนเพื่อนสำหรับเซิร์ฟเวอร์นี้
+          </div>
+        )}
       </section>
     </div>
   );

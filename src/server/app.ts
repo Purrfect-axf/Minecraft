@@ -27,6 +27,7 @@ import { createContentRoutes } from './routes/content.routes.ts';
 import { createDiagnosticsRoutes } from './routes/diagnostics.routes.ts';
 import { createFilesRoutes } from './routes/files.routes.ts';
 import { type AppEnv } from './routes/helpers.ts';
+import { createJavaRoutes } from './routes/java.routes.ts';
 import { createModsRoutes } from './routes/mods.routes.ts';
 import { createNetworkRoutes } from './routes/network.routes.ts';
 import {
@@ -35,6 +36,7 @@ import {
   createPublicPairRoutes,
 } from './routes/nodes.routes.ts';
 import { createPlayersRoutes } from './routes/players.routes.ts';
+import { createPublicJoinRoutes } from './routes/public-join.routes.ts';
 import { createServersRoutes } from './routes/servers.routes.ts';
 import {
   createSetupRoutes,
@@ -54,7 +56,12 @@ import { DiagnosticsService } from './services/diagnostics-service.ts';
 import { DiscoveryService } from './services/discovery-service.ts';
 import { DiscordService } from './services/discord-service.ts';
 import { FileService } from './services/file-service.ts';
+import { HostFsService } from './services/host-fs-service.ts';
 import { ItemIconService } from './services/item-icon-service.ts';
+import {
+  JavaRuntimeService,
+  type ProbeJavaFn,
+} from './services/java-runtime-service.ts';
 import { ModService } from './services/mod-service.ts';
 import { NetworkService } from './services/network-service.ts';
 import { NodeProxyService } from './services/node-proxy-service.ts';
@@ -119,6 +126,10 @@ export interface DashboardRuntimeOptions {
   discoveryBeaconIntervalMs?: number;
   discoveryPeerTtlMs?: number;
   testRemoteIp?: string;
+  javaFetchFn?: typeof fetch;
+  javaProbeFn?: ProbeJavaFn;
+  javaSystemSearchRoots?: string[];
+  javaIncludePath?: boolean;
 }
 
 const DEFAULT_PROJECT_ROOT = path.resolve(
@@ -227,6 +238,24 @@ export function createDashboardRuntime(
     publicHost: config.publicHost,
   });
 
+  const javaRuntimeService = new JavaRuntimeService({
+    dataDir: config.dataDir,
+    serverPaths,
+    serverInstaller: installerRef,
+    wsHub,
+    fetchFn: options.javaFetchFn,
+    probeJavaFn: options.javaProbeFn,
+    systemSearchRoots: options.javaSystemSearchRoots,
+    includePathJava: options.javaIncludePath,
+  });
+
+  const hostFsService = new HostFsService({
+    appRoot,
+    serverPaths,
+    javaRuntimesDir: javaRuntimeService.runtimesDir,
+    extraJavaQuickRoots: options.javaSystemSearchRoots,
+  });
+
   const backupService = new BackupService({
     serverPaths,
     rconService,
@@ -240,6 +269,7 @@ export function createDashboardRuntime(
     modService,
     discordService,
     notificationBus,
+    javaRuntimeService,
     externalScanIntervalMs: options.externalScanIntervalMs ?? 10000,
     discordRefreshIntervalMs: options.externalScanIntervalMs === 0 ? 0 : 30000,
   });
@@ -449,6 +479,7 @@ export function createDashboardRuntime(
       nodeProxyService,
       telemetryService,
       discoveryService,
+      hostFsService,
       getListeningPort: () => listeningPort,
     }),
   );
@@ -466,6 +497,20 @@ export function createDashboardRuntime(
     createPublicPairRoutes({
       nodeProxyService,
       getSelfName: () => config.nodeName || os.hostname(),
+    }),
+  );
+
+  app.route(
+    '/api',
+    createPublicJoinRoutes({
+      db,
+      serverPaths,
+      serverInstaller: installerRef,
+      telemetryService,
+      processManager,
+      fileService,
+      contentService,
+      publicHost: config.publicHost,
     }),
   );
 
@@ -621,6 +666,7 @@ export function createDashboardRuntime(
       discoveryService,
       fileService,
       worldService,
+      hostFsService,
       getListeningPort: () => listeningPort,
       discoveryEnabled,
       discoveryPort,
@@ -645,6 +691,13 @@ export function createDashboardRuntime(
     '/api',
     createDiagnosticsRoutes({
       diagnosticsService,
+      db,
+    }),
+  );
+  app.route(
+    '/api',
+    createJavaRoutes({
+      javaRuntimeService,
       db,
     }),
   );
@@ -980,6 +1033,7 @@ export function createDashboardRuntime(
       modService,
       discordService,
       serverInstaller: installerRef,
+      javaRuntimeService,
       backupService,
       processManager,
       telemetryService,

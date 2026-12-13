@@ -2,6 +2,7 @@ import React, { useEffect, useRef, useState } from 'react';
 import type {
   AuthUser,
   DashboardPermissions,
+  JobProgress,
   ServerSummary,
 } from '../../shared/types.ts';
 import { apiPost } from '../lib/api.ts';
@@ -15,6 +16,7 @@ import { MotdAndIconCard } from './MotdAndIconCard.tsx';
 import { TactileButton } from './UiPrimitives.tsx';
 import { DiagnosticsAndTuningView } from './settings/DiagnosticsAndTuningView.tsx';
 import { FullPropertiesView } from './settings/FullPropertiesView.tsx';
+import { JavaRuntimeCard } from './settings/JavaRuntimeCard.tsx';
 import { NetworkShareView } from './settings/NetworkShareView.tsx';
 
 export type SettingsSubTab =
@@ -26,6 +28,7 @@ export type SettingsSubTab =
 export function SettingsTab({
   serverName,
   summary,
+  activeJob = null,
   currentUser,
   permissions,
   requestedSubTab = null,
@@ -37,6 +40,7 @@ export function SettingsTab({
 }: {
   serverName: string | null;
   summary: ServerSummary | null;
+  activeJob?: JobProgress | null;
   currentUser?: AuthUser | null;
   permissions?: DashboardPermissions;
   requestedSubTab?: SettingsSubTab | null;
@@ -458,6 +462,7 @@ export function SettingsTab({
         <NetworkShareView
           serverName={serverName}
           canManageServers={canManageServers}
+          onConfirm={onConfirm}
           onToast={onToast}
         />
       ) : subTab === 'properties' ? (
@@ -503,6 +508,14 @@ export function SettingsTab({
             <div className="text-xs font-semibold uppercase tracking-wider text-[var(--text-muted)] px-1">
               ประสิทธิภาพ / RAM &amp; JVM
             </div>
+            <JavaRuntimeCard
+              serverName={serverName}
+              summary={summary}
+              activeJob={activeJob}
+              canManageServers={canManageServers}
+              isOwner={currentUser?.role === 'owner'}
+              onToast={onToast}
+            />
             <details className="rounded-xl border border-[var(--border-default)] bg-[var(--bg-surface)] p-4 space-y-3">
               <summary className="text-sm font-semibold text-[var(--text-primary)] cursor-pointer select-none">
                 RAM &amp; JVM

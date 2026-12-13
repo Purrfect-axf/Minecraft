@@ -2,7 +2,9 @@ import React, { useEffect, useState } from 'react';
 import type {
   DashboardPermissions,
   PlayerEntry,
+  ServerJavaStatus,
   ServerLifecycleState,
+  ServerNetworkStatus,
   ServerSummary,
   TelemetrySample,
   TelemetryServerMetrics,
@@ -102,6 +104,9 @@ export function OverviewTab({
 
   const [copiedIp, setCopiedIp] = useState(false);
   const [copiedInvite, setCopiedInvite] = useState(false);
+  const [copiedJoinLink, setCopiedJoinLink] = useState(false);
+  const [publicJoinUrl, setPublicJoinUrl] = useState<string | null>(null);
+  const [javaStatus, setJavaStatus] = useState<ServerJavaStatus | null>(null);
   const [onlinePlayers, setOnlinePlayers] = useState<PlayerEntry[]>([]);
   const [loadingPlayers, setLoadingPlayers] = useState(false);
 
@@ -137,6 +142,48 @@ export function OverviewTab({
       .catch(() => {})
       .finally(() => {
         if (!cancelled) setLoadingQuick(false);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [serverName]);
+
+  useEffect(() => {
+    let cancelled = false;
+    setJavaStatus(null);
+    apiGet<ServerJavaStatus & { success?: boolean }>(
+      `/api/servers/${encodeURIComponent(serverName)}/java/status`,
+    )
+      .then((res) => {
+        if (!cancelled) setJavaStatus(res);
+      })
+      .catch(() => {
+        if (!cancelled) setJavaStatus(null);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [serverName]);
+
+  useEffect(() => {
+    let cancelled = false;
+    setPublicJoinUrl(null);
+    apiGet<ServerNetworkStatus & { success?: boolean }>(
+      `/api/servers/${encodeURIComponent(serverName)}/network/status`,
+    )
+      .then((res) => {
+        if (cancelled) return;
+        const cfg = res.shareConfig;
+        if (cfg?.publicJoinEnabled && cfg.publicJoinToken) {
+          setPublicJoinUrl(
+            `${window.location.origin}/join/${cfg.publicJoinToken}`,
+          );
+        } else {
+          setPublicJoinUrl(null);
+        }
+      })
+      .catch(() => {
+        if (!cancelled) setPublicJoinUrl(null);
       });
     return () => {
       cancelled = true;
@@ -203,6 +250,18 @@ export function OverviewTab({
     }
   };
 
+  const handleCopyPublicJoinUrl = async () => {
+    if (!publicJoinUrl) return;
+    try {
+      await navigator.clipboard.writeText(publicJoinUrl);
+      setCopiedJoinLink(true);
+      onToast('success', 'คัดลอกลิงก์ชวนเพื่อนแล้ว');
+      setTimeout(() => setCopiedJoinLink(false), 1800);
+    } catch {
+      onToast('error', 'คัดลอกไม่สำเร็จ');
+    }
+  };
+
   const handleSaveQuickSettings = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!canManageServers || savingQuick) return;
@@ -222,6 +281,32 @@ export function OverviewTab({
 
   return (
     <div className="space-y-4">
+      {javaStatus && !javaStatus.compatible ? (
+        <div
+          className="rounded-xl border px-4 py-3 flex flex-wrap items-center justify-between gap-3 text-xs"
+          style={{
+            backgroundColor: 'var(--status-starting-bg)',
+            borderColor: 'var(--status-starting-border)',
+            color: '#fde68a',
+          }}
+        >
+          <div className="flex items-center gap-2 min-w-0">
+            <Icons.AlertTriangle size={16} className="shrink-0" />
+            <span>
+              เซิร์ฟนี้ต้องใช้ Java {javaStatus.recommendedMajor} แต่ยังไม่พร้อมใช้งาน
+            </span>
+          </div>
+          <TactileButton
+            type="button"
+            className="btn btn-xs btn-primary shrink-0"
+            onClick={() => onNavigateTab('settings')}
+          >
+            <Icons.Download size={13} />
+            <span>ไปติดตั้ง Java</span>
+          </TactileButton>
+        </div>
+      ) : null}
+
       {/* Row 1: Server Identity & Invite Strip (No duplicate power controls) */}
       <section className="panel space-y-3">
         <div className="flex flex-wrap items-center justify-between gap-3">
@@ -282,6 +367,23 @@ export function OverviewTab({
               )}
               <span>{copiedInvite ? 'คัดลอกแล้ว' : 'คัดลอกคำชวน'}</span>
             </TactileButton>
+
+            {publicJoinUrl ? (
+              <TactileButton
+                type="button"
+                className="btn btn-sm btn-secondary"
+                onClick={() => void handleCopyPublicJoinUrl()}
+              >
+                {copiedJoinLink ? (
+                  <Icons.Check size={14} className="text-emerald-400" />
+                ) : (
+                  <Icons.ExternalLink size={14} />
+                )}
+                <span>
+                  {copiedJoinLink ? 'คัดลอกแล้ว' : 'คัดลอกลิงก์ชวนเพื่อน'}
+                </span>
+              </TactileButton>
+            ) : null}
 
             <span className="text-[11px] text-[var(--text-muted)] tabular-nums ml-1">
               อัปเดต {formatUpdatedClock(latestSample?.ts)}

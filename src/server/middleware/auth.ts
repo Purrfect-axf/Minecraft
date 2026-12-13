@@ -565,9 +565,12 @@ function isPublicApiPath(pathname: string): boolean {
     pathname === '/api/health' ||
     pathname === '/api/setup/status' ||
     pathname === '/api/setup/complete' ||
+    pathname === '/api/setup/fs/list' ||
+    pathname === '/api/setup/fs/mkdir' ||
     pathname === '/api/nodes/auto-register' ||
     pathname === '/api/pair/request' ||
-    pathname.startsWith('/api/pair/status/')
+    pathname.startsWith('/api/pair/status/') ||
+    pathname.startsWith('/api/public/')
   );
 }
 
@@ -640,7 +643,9 @@ export function isRouteAllowedForRole(
 
   if (
     pathname === '/api/system/settings' ||
-    pathname === '/api/system/password'
+    pathname === '/api/system/password' ||
+    pathname === '/api/system/fs' ||
+    pathname.startsWith('/api/system/fs/')
   ) {
     return role === 'owner';
   }

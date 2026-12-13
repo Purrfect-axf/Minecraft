@@ -1410,7 +1410,7 @@ export function ContentBrowseView({
                   className="btn btn-primary btn-sm shrink-0"
                   onClick={(e) => handleCardPrimaryAction(e, hit, false)}
                 >
-                  <Icons.Zap size={14} />
+                  <Icons.Download size={14} />
                   <span>ติดตั้ง</span>
                 </TactileButton>
               );

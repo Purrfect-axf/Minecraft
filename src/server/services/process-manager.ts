@@ -6,6 +6,7 @@ import util from 'node:util';
 import type { ServerLifecycleState } from '../../shared/types.ts';
 import type { ServerPaths } from '../lib/server-paths.ts';
 import type { DiscordService } from './discord-service.ts';
+import type { JavaRuntimeService } from './java-runtime-service.ts';
 import type { ModService } from './mod-service.ts';
 import type { NotificationBus } from './notification-bus.ts';
 import type { RconService } from './rcon-service.ts';
@@ -73,6 +74,8 @@ export class ProcessManager {
   private readonly modService?: ModService;
   private readonly discordService?: DiscordService;
   private readonly notificationBus?: NotificationBus;
+  private readonly javaRuntimeService?: JavaRuntimeService;
+  private readonly spawnFn: typeof spawn;
   private readonly gracefulStopTimeoutMs: number;
 
   private readonly processes = new Map<string, ManagedProcessRecord>();
@@ -96,6 +99,8 @@ export class ProcessManager {
     modService,
     discordService,
     notificationBus,
+    javaRuntimeService,
+    spawnFn = spawn,
     gracefulStopTimeoutMs = GRACEFUL_STOP_TIMEOUT_MS,
     externalScanIntervalMs = 10000,
     discordRefreshIntervalMs = 30000,
@@ -106,6 +111,8 @@ export class ProcessManager {
     modService?: ModService;
     discordService?: DiscordService;
     notificationBus?: NotificationBus;
+    javaRuntimeService?: JavaRuntimeService;
+    spawnFn?: typeof spawn;
     gracefulStopTimeoutMs?: number;
     externalScanIntervalMs?: number;
     discordRefreshIntervalMs?: number;
@@ -116,6 +123,8 @@ export class ProcessManager {
     this.modService = modService;
     this.discordService = discordService;
     this.notificationBus = notificationBus;
+    this.javaRuntimeService = javaRuntimeService;
+    this.spawnFn = spawnFn;
     this.gracefulStopTimeoutMs = gracefulStopTimeoutMs;
 
     this.wsHub?.setReplayProvider((name, limit) =>
@@ -612,13 +621,50 @@ export class ProcessManager {
     }
 
     const launch = await this.parseLaunchCommand(targetFolder);
+    let spawnEnv: NodeJS.ProcessEnv | undefined;
+    if (this.javaRuntimeService) {
+      try {
+        const resolvedJava =
+          await this.javaRuntimeService.resolveJavaForServer(serverName);
+        if (resolvedJava) {
+          const cmdBase = path.basename(launch.command).toLowerCase();
+          if (
+            launch.isDirectJava &&
+            (cmdBase === 'java' || cmdBase === 'java.exe')
+          ) {
+            launch.command = resolvedJava;
+          } else {
+            const binDir = path.dirname(resolvedJava);
+            const javaHome = path.resolve(binDir, '..');
+            const nextEnv: NodeJS.ProcessEnv = {};
+            let existingPath = '';
+            for (const [k, v] of Object.entries(process.env)) {
+              if (k.toUpperCase() === 'PATH') {
+                if (!existingPath && v) existingPath = v;
+                continue;
+              }
+              if (k.toUpperCase() === 'JAVA_HOME') continue;
+              nextEnv[k] = v;
+            }
+            nextEnv.PATH = existingPath
+              ? `${binDir}${path.delimiter}${existingPath}`
+              : binDir;
+            nextEnv.JAVA_HOME = javaHome;
+            spawnEnv = nextEnv;
+          }
+        }
+      } catch {
+        // Keep default launch command on unexpected lookup failure
+      }
+    }
     this.readyState.set(serverName, false);
 
-    const child = spawn(launch.command, launch.args, {
+    const child = this.spawnFn(launch.command, launch.args, {
       cwd: targetFolder,
       detached: true,
       windowsHide: true,
       stdio: ['pipe', 'pipe', 'pipe'],
+      ...(spawnEnv ? { env: spawnEnv } : {}),
     });
     child.unref();
 

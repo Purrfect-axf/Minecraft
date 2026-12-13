@@ -17,6 +17,7 @@ import {
   type SecurityManager,
 } from '../middleware/auth.ts';
 import type { DiscoveryService } from '../services/discovery-service.ts';
+import type { HostFsService } from '../services/host-fs-service.ts';
 import type { NodeProxyService } from '../services/node-proxy-service.ts';
 import type { TelemetryService } from '../services/telemetry-service.ts';
 import {
@@ -89,6 +90,7 @@ export function createSetupRoutes({
   nodeProxyService,
   telemetryService,
   discoveryService,
+  hostFsService,
   getListeningPort,
 }: {
   config: DashboardConfig;
@@ -100,6 +102,7 @@ export function createSetupRoutes({
   nodeProxyService: NodeProxyService;
   telemetryService?: TelemetryService;
   discoveryService?: DiscoveryService;
+  hostFsService?: HostFsService;
   getListeningPort?: () => number;
 }) {
   const router = new Hono<AppEnv>();
@@ -125,6 +128,80 @@ export function createSetupRoutes({
       port: resolveEffectivePort(c, config, getListeningPort),
       detectedInvite,
     });
+  });
+
+  const guardSetupLocalAccess = (c: Context<AppEnv>) => {
+    if (!config.setupRequired) {
+      return c.json(
+        {
+          success: false,
+          error: 'ระบบตั้งค่าเริ่มต้นเสร็จสมบูรณ์แล้ว',
+        },
+        409,
+      );
+    }
+    const peerIp = c.get('peerIp') || '';
+    if (!isLoopbackIp(peerIp)) {
+      return c.json(
+        {
+          success: false,
+          error: 'อนุญาตให้ตั้งค่าเริ่มต้นได้เฉพาะจากเครื่องนี้ (localhost) เท่านั้น',
+        },
+        403,
+      );
+    }
+    return null;
+  };
+
+  router.get('/fs/list', async (c) => {
+    const blocked = guardSetupLocalAccess(c);
+    if (blocked) return blocked;
+    if (!hostFsService) {
+      return c.json({ success: false, error: 'HostFsService ยังไม่พร้อมใช้งาน' }, 500);
+    }
+    const rawPath = c.req.query('path') ?? '';
+    const mode = c.req.query('mode') === 'java' ? 'java' : 'folder';
+    const showHidden = c.req.query('showHidden') === 'true';
+    try {
+      const data = await hostFsService.listDirectories(rawPath, {
+        mode,
+        showHidden,
+      });
+      return c.json(data);
+    } catch (err) {
+      return c.json(
+        { success: false, error: (err as Error).message },
+        getErrorStatus(err, 400),
+      );
+    }
+  });
+
+  router.post('/fs/mkdir', async (c) => {
+    const blocked = guardSetupLocalAccess(c);
+    if (blocked) return blocked;
+    if (!hostFsService) {
+      return c.json({ success: false, error: 'HostFsService ยังไม่พร้อมใช้งาน' }, 500);
+    }
+    const body = await readJsonBody<{
+      parentPath?: unknown;
+      folderName?: unknown;
+    }>(c);
+    const parentPath =
+      typeof body.parentPath === 'string' ? body.parentPath : '';
+    const folderName =
+      typeof body.folderName === 'string' ? body.folderName : '';
+    try {
+      const created = await hostFsService.createDirectory(
+        parentPath,
+        folderName,
+      );
+      return c.json({ success: true, ...created });
+    } catch (err) {
+      return c.json(
+        { success: false, error: (err as Error).message },
+        getErrorStatus(err, 400),
+      );
+    }
   });
 
   router.post('/complete', async (c) => {

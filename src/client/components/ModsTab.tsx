@@ -306,6 +306,7 @@ export function ModsTab({
         <InstalledContentView
           serverName={serverName}
           serverSummary={summary}
+          serverLoader={meta?.loader || summary?.loader || ''}
           items={installedItems}
           resourcePack={resourcePack}
           loading={installedLoading}
