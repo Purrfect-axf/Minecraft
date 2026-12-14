@@ -20,6 +20,8 @@
     &nbsp;·&nbsp;
     <a href="https://github.com/Purrfect-axf/Voxelyth/releases/latest">ไฟล์ทั้งหมดใน Release (MSI / Portable / SHA-256)</a>
   </p>
+
+  <p><sub>Free code signing provided by <a href="https://signpath.io/">SignPath.io</a>, certificate by <a href="https://signpath.org/">SignPath Foundation</a>. ดู <a href="CODE_SIGNING.md">Code Signing Policy &amp; Privacy Policy</a></sub></p>
 </div>
 
 ---
