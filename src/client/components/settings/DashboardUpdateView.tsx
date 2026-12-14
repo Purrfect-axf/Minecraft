@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from 'react';
+﻿import React, { useEffect, useState } from 'react';
 import type {
   DashboardUpdateApplyResult,
   DashboardUpdateStatus,
@@ -270,7 +270,7 @@ export function DashboardUpdateView({
                     <code className="px-1.5 py-0.5 rounded bg-black/30 font-mono">
                       git clone &lt;GitHub Repo URL&gt;
                     </code>{' '}
-                    (ดูขั้นตอนเพิ่มเติมในไฟล์ <span className="font-mono">FRIEND-SETUP.md</span>)
+                    (ดูขั้นตอนเพิ่มเติมในไฟล์ <span className="font-mono">WORKER-SETUP.md</span>)
                   </div>
                 </div>
               ) : null}
