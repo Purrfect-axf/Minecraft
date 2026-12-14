@@ -2,6 +2,7 @@
 name = "voxelyth"
 version = "2.2.1"
 description = "Voxelyth - Minecraft Server Orchestrator"
+license = "MIT"
 authors = ["Purrfect"]
 edition = "2021"
 

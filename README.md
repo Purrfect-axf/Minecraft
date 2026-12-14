@@ -155,3 +155,10 @@ bun run start            # หรือเปิดผ่าน bun run tauri:de
 
 > [!NOTE]
 > เมื่อปิดหน้าต่าง **Voxelyth** ด้วยปุ่ม `X` โปรแกรมจะย่อลง System Tray โดยไม่ปิดเซิร์ฟเวอร์ Minecraft ที่กำลังทำงานอยู่
+
+---
+
+## Code Signing & License
+
+- **Code Signing Policy:** Free code signing provided by [SignPath.io](https://signpath.io/), certificate by [SignPath Foundation](https://signpath.org/). ดูรายละเอียดนโยบายการเซ็นไฟล์ บทบาททีม และนโยบายความเป็นส่วนตัวได้ที่ [`CODE_SIGNING.md`](CODE_SIGNING.md)
+- **License:** เผยแพร่ภายใต้สัญญาอนุญาต [MIT License](LICENSE)

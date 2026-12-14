@@ -1,6 +1,7 @@
 {
   "name": "mc-dashboard-v2",
   "version": "2.2.1",
+  "license": "MIT",
   "private": true,
   "type": "module",
   "scripts": {
