@@ -10,7 +10,7 @@ import { InventoryModal } from './InventoryModal.tsx';
 import { PlayerStatsView } from './PlayerStatsView.tsx';
 import { PixelAvatar, TactileButton } from './UiPrimitives.tsx';
 
-type PlayerSubTab = 'online' | 'op' | 'whitelist' | 'recent' | 'stats';
+type PlayerSubTab = 'online' | 'op' | 'whitelist' | 'recent' | 'banned' | 'stats';
 
 interface BannedEntry {
   name: string;
@@ -163,6 +163,7 @@ export function PlayersTab({
                 ['op', `OP (${counts.op})`],
                 ['whitelist', `Whitelist (${counts.whitelist})`],
                 ['recent', `ล่าสุด (${counts.recent})`],
+                ['banned', `แบน (${banned.length})`],
                 ['stats', 'สถิติ'],
               ] as Array<[PlayerSubTab, string]>
             ).map(([id, label]) => (
@@ -267,6 +268,88 @@ export function PlayersTab({
 
       {subTab === 'stats' ? (
         <PlayerStatsView serverName={serverName} onToast={onToast} />
+      ) : subTab === 'banned' ? (
+        (() => {
+          const q = search.trim().toLowerCase();
+          const visibleBanned = banned.filter(
+            (b) =>
+              !q ||
+              b.name.toLowerCase().includes(q) ||
+              (b.uuid || '').toLowerCase().includes(q) ||
+              (b.reason || '').toLowerCase().includes(q),
+          );
+          if (visibleBanned.length === 0) {
+            return (
+              <div className="panel py-10 text-center space-y-2">
+                <div className="inline-flex p-3 rounded-full bg-slate-800/70 text-slate-400">
+                  <Icons.Shield size={24} />
+                </div>
+                <h3 className="text-base font-semibold m-0">ไม่มีผู้เล่นที่ถูกแบน</h3>
+              </div>
+            );
+          }
+          return (
+            <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-3">
+              {visibleBanned.map((entry) => (
+                <article
+                  key={`${entry.name}-${entry.uuid || ''}`}
+                  className="panel flex flex-col justify-between gap-3 border-red-500/25"
+                >
+                  <div className="flex items-start gap-3">
+                    <PixelAvatar name={entry.name} size={40} />
+                    <div className="min-w-0 flex-1 space-y-1">
+                      <div className="flex items-center gap-2 flex-wrap">
+                        <strong className="text-sm text-slate-100 truncate">
+                          {entry.name}
+                        </strong>
+                        <span className="px-1.5 py-0.5 rounded text-[10px] font-semibold bg-red-500/20 text-red-300 border border-red-500/35">
+                          BANNED
+                        </span>
+                      </div>
+                      {entry.uuid ? (
+                        <div className="text-[11px] mono text-slate-400 truncate">
+                          {entry.uuid}
+                        </div>
+                      ) : null}
+                      <div className="text-xs text-slate-300">
+                        เหตุผล: {entry.reason || 'ไม่ระบุ'}
+                      </div>
+                      <div className="text-[11px] text-slate-400">
+                        {entry.created ? `แบนเมื่อ: ${entry.created}` : null}
+                        {entry.expires ? ` • หมดอายุ: ${entry.expires}` : null}
+                      </div>
+                    </div>
+                  </div>
+                  {canModeratePlayers ? (
+                    <div className="flex justify-end pt-1 border-t border-[var(--border-subtle)]">
+                      <TactileButton
+                        type="button"
+                        className="btn btn-xs btn-success"
+                        onClick={async () => {
+                          const ok = await onConfirm({
+                            title: `ปลดแบน ${entry.name}`,
+                            description: `อนุญาตให้ผู้เล่น "${entry.name}" กลับเข้าเซิร์ฟเวอร์ได้อีกครั้งใช่หรือไม่?`,
+                            confirmLabel: 'ปลดแบน',
+                            variant: 'primary',
+                          });
+                          if (!ok.confirmed) return;
+                          await runAction(
+                            'pardon',
+                            { playerName: entry.name },
+                            `ปลดแบน ${entry.name} เรียบร้อย`,
+                          );
+                        }}
+                      >
+                        <Icons.Check size={13} />
+                        <span>ปลดแบน</span>
+                      </TactileButton>
+                    </div>
+                  ) : null}
+                </article>
+              ))}
+            </div>
+          );
+        })()
       ) : (
         <>
           {/* Player Cards Grid */}

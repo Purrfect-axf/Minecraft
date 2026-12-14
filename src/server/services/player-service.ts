@@ -404,8 +404,35 @@ export class PlayerService {
         throw new Error(`ไม่รู้จัก player action: ${action}`);
     }
 
-    const response = await this.rconService.sendCommand(serverName, command);
-    return { command, response };
+    try {
+      const response = await this.rconService.sendCommand(serverName, command);
+      return { command, response };
+    } catch (rconErr) {
+      if (action === 'pardon') {
+        const bannedPath = this.serverPaths.resolveServerFile(
+          serverName,
+          'banned-players.json',
+        );
+        const list = await readJsonArray<Record<string, unknown>>(bannedPath);
+        const targetLower = safePlayer.toLowerCase();
+        const nextList = list.filter(
+          (entry) => String(entry.name || '').toLowerCase() !== targetLower,
+        );
+        if (nextList.length === list.length) {
+          throw new Error(`ไม่พบ "${safePlayer}" ในรายชื่อแบน`);
+        }
+        await fsp.writeFile(
+          bannedPath,
+          `${JSON.stringify(nextList, null, 2)}\n`,
+          'utf8',
+        );
+        return {
+          command,
+          response: `ปลดแบน ${safePlayer} ใน banned-players.json เรียบร้อย (มีผลทันทีเมื่อเปิดเซิร์ฟ)`,
+        };
+      }
+      throw rconErr;
+    }
   }
 
   private async readHistory(serverName: string): Promise<InventoryHistoryEntry[]> {

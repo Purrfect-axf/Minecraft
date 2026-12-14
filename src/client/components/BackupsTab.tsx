@@ -1,5 +1,5 @@
 import React, { useEffect, useState } from 'react';
-import type { JobProgress } from '../../shared/types.ts';
+import type { JobProgress, ServerLifecycleState } from '../../shared/types.ts';
 import { apiPost, buildApiUrl } from '../lib/api.ts';
 import { Icons } from '../lib/icons.tsx';
 import type {
@@ -16,11 +16,15 @@ interface BackupEntry {
 
 export function BackupsTab({
   serverName,
+  serverState = 'offline',
+  canManageServers = true,
   activeJob,
   onConfirm,
   onToast,
 }: {
   serverName: string | null;
+  serverState?: ServerLifecycleState;
+  canManageServers?: boolean;
   activeJob: JobProgress | null;
   onConfirm: (req: ConfirmDialogRequest) => Promise<ConfirmDialogResult>;
   onToast: (kind: 'success' | 'error' | 'warning' | 'info', msg: string) => void;
@@ -28,6 +32,7 @@ export function BackupsTab({
   const [backups, setBackups] = useState<BackupEntry[]>([]);
   const [loading, setLoading] = useState(false);
   const [starting, setStarting] = useState(false);
+  const [restoringFile, setRestoringFile] = useState<string | null>(null);
 
   const loadBackups = async () => {
     if (!serverName) return;
@@ -80,6 +85,35 @@ export function BackupsTab({
       onToast('error', (err as Error).message);
     } finally {
       setStarting(false);
+    }
+  };
+
+  const isServerStopped = serverState === 'offline' || serverState === 'crashed';
+
+  const handleRestore = async (entry: BackupEntry) => {
+    if (!isServerStopped) {
+      onToast('warning', 'กรุณาปิดเซิร์ฟเวอร์ก่อนกู้คืน Backup');
+      return;
+    }
+    const res = await onConfirm({
+      title: 'กู้คืนโลกจาก Backup',
+      description: `ยืนยันการกู้คืน "${entry.name}" (${entry.size} MB) แทนที่โลกปัจจุบัน? ระบบจะสำรองโลกปัจจุบันเป็นไฟล์ pre-restore อัตโนมัติก่อนกู้คืน`,
+      confirmLabel: 'ยืนยันกู้คืน',
+      variant: 'warning',
+    });
+    if (!res.confirmed) return;
+    setRestoringFile(entry.name);
+    try {
+      const result = await apiPost<{ message: string }>('/api/backups/restore', {
+        serverName,
+        fileName: entry.name,
+      });
+      onToast('success', result.message || `กู้คืน "${entry.name}" เรียบร้อย`);
+      await loadBackups();
+    } catch (err) {
+      onToast('error', (err as Error).message);
+    } finally {
+      setRestoringFile(null);
     }
   };
 
@@ -180,6 +214,24 @@ export function BackupsTab({
                   </td>
                   <td className="text-right">
                     <div className="inline-flex items-center gap-1.5">
+                      {canManageServers ? (
+                        <TactileButton
+                          type="button"
+                          className="btn btn-xs btn-warning"
+                          pending={restoringFile === b.name}
+                          pendingText="กำลังกู้คืน..."
+                          disabled={Boolean(restoringFile) || backupRunning || !isServerStopped}
+                          title={
+                            isServerStopped
+                              ? 'กู้คืนโลกจากไฟล์ Backup นี้ (สำรองโลกเดิมให้อัตโนมัติ)'
+                              : 'กรุณาปิดเซิร์ฟเวอร์ก่อนกู้คืน Backup'
+                          }
+                          onClick={() => void handleRestore(b)}
+                        >
+                          <Icons.Refresh size={13} />
+                          <span>กู้คืน</span>
+                        </TactileButton>
+                      ) : null}
                       <a
                         href={buildApiUrl(
                           `/api/download?serverName=${encodeURIComponent(
@@ -191,14 +243,17 @@ export function BackupsTab({
                         <Icons.Download size={13} />
                         <span>ดาวน์โหลด</span>
                       </a>
-                      <TactileButton
-                        type="button"
-                        className="btn btn-xs btn-danger-outline"
-                        onClick={() => handleDelete(b)}
-                      >
-                        <Icons.Trash size={13} />
-                        <span>ลบ</span>
-                      </TactileButton>
+                      {canManageServers ? (
+                        <TactileButton
+                          type="button"
+                          className="btn btn-xs btn-danger-outline"
+                          disabled={Boolean(restoringFile)}
+                          onClick={() => handleDelete(b)}
+                        >
+                          <Icons.Trash size={13} />
+                          <span>ลบ</span>
+                        </TactileButton>
+                      ) : null}
                     </div>
                   </td>
                 </tr>

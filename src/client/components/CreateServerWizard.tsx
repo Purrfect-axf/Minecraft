@@ -64,6 +64,7 @@ export function CreateServerWizard({
   const [loaderVersion, setLoaderVersion] = useState('');
   const [ram, setRam] = useState(4);
   const [port, setPort] = useState(25565);
+  const [onlineMode, setOnlineMode] = useState(false);
 
   const [modpackSourceMode, setModpackSourceMode] = useState<'url' | 'file'>('url');
   const [modpackUrl, setModpackUrl] = useState('');
@@ -80,6 +81,13 @@ export function CreateServerWizard({
   // Reset & initialize on open
   useEffect(() => {
     if (!open) {
+      setName('');
+      setLoader('paper');
+      setLoaderVersion('');
+      setRam(4);
+      setOnlineMode(false);
+      setModpackSourceMode('url');
+      setModpackUrl('');
       setSubmitting(false);
       setJobId(null);
       setPolledJob(null);
@@ -215,6 +223,7 @@ export function CreateServerWizard({
         formData.append('loader', loader);
         formData.append('ram', String(ram));
         formData.append('port', String(port));
+        formData.append('onlineMode', onlineMode ? 'true' : 'false');
         formData.append('modpackFile', modpackFile);
         res = await apiPost('/api/servers/create', formData);
       } else {
@@ -225,6 +234,7 @@ export function CreateServerWizard({
           loaderVersion: loaderVersion || undefined,
           ram,
           port,
+          onlineMode,
           modpackUrl: loader === 'modpack' ? modpackUrl.trim() : undefined,
         });
       }
@@ -379,10 +389,16 @@ export function CreateServerWizard({
             </div>
           ) : (
             <div>
-              <label className="block text-xs font-medium text-slate-300 mb-1">
-                เวอร์ชันเกม {loadingVersions ? '(โหลด...)' : ''}
+              <label
+                htmlFor="wizard-game-version"
+                className="block text-xs font-medium text-slate-300 mb-1"
+              >
+                {loader === 'neoforge' ? 'เวอร์ชัน NeoForge (ระบุรุ่นเกมในเลขรุ่น)' : 'เวอร์ชันเกม'}{' '}
+                {loadingVersions ? '(โหลด...)' : ''}
               </label>
               <select
+                id="wizard-game-version"
+                aria-label={loader === 'neoforge' ? 'เวอร์ชัน NeoForge' : 'เวอร์ชันเกม'}
                 className="input mono"
                 value={gameVersion}
                 disabled={submitting || loadingVersions}
@@ -433,6 +449,44 @@ export function CreateServerWizard({
                 เกินครึ่งของเครื่อง อาจทำให้เกมหน่วง
               </p>
             ) : null}
+          </div>
+
+          <div className="space-y-1.5">
+            <span className="block text-xs font-medium text-slate-300">
+              โหมดไอดีผู้เล่น (online-mode)
+            </span>
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+              <button
+                type="button"
+                disabled={submitting}
+                onClick={() => setOnlineMode(false)}
+                className={`text-left rounded-lg border px-2.5 py-2 text-xs transition-colors cursor-pointer ${
+                  !onlineMode
+                    ? 'border-blue-500 bg-blue-500/15 text-blue-200'
+                    : 'border-[var(--border-default)] bg-[var(--bg-input)] text-slate-300'
+                }`}
+              >
+                <div className="font-semibold">อนุญาตไอดีเถื่อน (Offline Mode)</div>
+                <div className="text-[11px] text-slate-400 mt-0.5">
+                  เข้าได้ทั้งไอดีแท้และเถื่อน (เหมาะกับวงเพื่อน Radmin/LAN)
+                </div>
+              </button>
+              <button
+                type="button"
+                disabled={submitting}
+                onClick={() => setOnlineMode(true)}
+                className={`text-left rounded-lg border px-2.5 py-2 text-xs transition-colors cursor-pointer ${
+                  onlineMode
+                    ? 'border-blue-500 bg-blue-500/15 text-blue-200'
+                    : 'border-[var(--border-default)] bg-[var(--bg-input)] text-slate-300'
+                }`}
+              >
+                <div className="font-semibold">เฉพาะไอดีแท้ (Online Mode)</div>
+                <div className="text-[11px] text-slate-400 mt-0.5">
+                  ตรวจสิทธิ์กับ Mojang ทุกครั้ง ปลอดภัยกว่าสำหรับเซิร์ฟเปิดกว้าง
+                </div>
+              </button>
+            </div>
           </div>
 
           <details className="rounded-lg border border-[var(--border-default)] bg-[var(--bg-input)] px-3 py-2.5">

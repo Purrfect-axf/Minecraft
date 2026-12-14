@@ -127,7 +127,37 @@ export function startDashboardServer(): void {
   }
 
   // Warm up initial telemetry & external process scan asynchronously after listen
-  void runtime.services.processManager.scanAllExternalProcesses().catch(() => {});
+  void runtime.services.processManager
+    .scanAllExternalProcesses()
+    .then(async () => {
+      if (config.setupRequired || !fs.existsSync(config.serversPath)) return;
+      try {
+        const entries = fs.readdirSync(config.serversPath, { withFileTypes: true });
+        const toStart: string[] = [];
+        for (const entry of entries) {
+          if (!entry.isDirectory() || entry.name.startsWith('.')) continue;
+          const meta = await runtime.services.serverInstaller.getServerMeta(entry.name);
+          if (meta?.autoStart === true) {
+            toStart.push(entry.name);
+          }
+        }
+        for (const srvName of toStart) {
+          if (runtime.services.processManager.isAliveCached(srvName)) continue;
+          try {
+            console.log(`[auto-start] Starting server "${srvName}"...`);
+            await runtime.services.processManager.start(srvName);
+          } catch (err) {
+            console.warn(
+              `[auto-start] Failed to start "${srvName}": ${(err as Error).message}`,
+            );
+          }
+          await new Promise((r) => setTimeout(r, 2000));
+        }
+      } catch {
+        // Non-fatal auto-start scan error
+      }
+    })
+    .catch(() => {});
   void runtime.services.telemetryService.collectSample().catch(() => {});
 
   const radminIp = getRadminIp();

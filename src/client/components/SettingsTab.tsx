@@ -5,7 +5,7 @@ import type {
   JobProgress,
   ServerSummary,
 } from '../../shared/types.ts';
-import { apiPost } from '../lib/api.ts';
+import { apiPost, apiPut } from '../lib/api.ts';
 import { Icons } from '../lib/icons.tsx';
 import type {
   ConfirmDialogRequest,
@@ -80,6 +80,12 @@ export function SettingsTab({
     'white-list': 'false',
   });
   const [savingQuick, setSavingQuick] = useState(false);
+  const [autoStart, setAutoStart] = useState(Boolean(summary?.autoStart));
+  const [savingAutoStart, setSavingAutoStart] = useState(false);
+
+  useEffect(() => {
+    setAutoStart(Boolean(summary?.autoStart));
+  }, [serverName, summary?.autoStart]);
 
   useEffect(() => {
     if (!serverName) return;
@@ -235,8 +241,11 @@ export function SettingsTab({
       <form onSubmit={handleSaveQuickSettings} className="space-y-4">
         <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3 text-xs">
           <div>
-            <label className="block text-slate-300 mb-1">โหมดเกม</label>
+            <label htmlFor="qs-gamemode" className="block text-slate-300 mb-1">
+              โหมดเกม
+            </label>
             <select
+              id="qs-gamemode"
               className="input"
               disabled={!canManageServers || savingQuick}
               value={quickSettings.gamemode}
@@ -252,8 +261,11 @@ export function SettingsTab({
           </div>
 
           <div>
-            <label className="block text-slate-300 mb-1">ความยาก</label>
+            <label htmlFor="qs-difficulty" className="block text-slate-300 mb-1">
+              ความยาก
+            </label>
             <select
+              id="qs-difficulty"
               className="input"
               disabled={!canManageServers || savingQuick}
               value={quickSettings.difficulty}
@@ -269,8 +281,11 @@ export function SettingsTab({
           </div>
 
           <div>
-            <label className="block text-slate-300 mb-1">ผู้เล่นสูงสุด</label>
+            <label htmlFor="qs-max-players" className="block text-slate-300 mb-1">
+              ผู้เล่นสูงสุด
+            </label>
             <input
+              id="qs-max-players"
               type="number"
               min={1}
               disabled={!canManageServers || savingQuick}
@@ -283,10 +298,11 @@ export function SettingsTab({
           </div>
 
           <div>
-            <label className="block text-slate-300 mb-1">
+            <label htmlFor="qs-spawn-protection" className="block text-slate-300 mb-1">
               กันทุบจุดเกิด (บล็อก)
             </label>
             <input
+              id="qs-spawn-protection"
               type="number"
               min={0}
               disabled={!canManageServers || savingQuick}
@@ -302,8 +318,11 @@ export function SettingsTab({
           </div>
 
           <div>
-            <label className="block text-slate-300 mb-1">PvP</label>
+            <label htmlFor="qs-pvp" className="block text-slate-300 mb-1">
+              PvP
+            </label>
             <select
+              id="qs-pvp"
               className="input"
               disabled={!canManageServers || savingQuick}
               value={quickSettings.pvp}
@@ -317,8 +336,11 @@ export function SettingsTab({
           </div>
 
           <div>
-            <label className="block text-slate-300 mb-1">ไอดีเถื่อน</label>
+            <label htmlFor="qs-online-mode" className="block text-slate-300 mb-1">
+              ไอดีเถื่อน
+            </label>
             <select
+              id="qs-online-mode"
               className="input"
               disabled={!canManageServers || savingQuick}
               value={quickSettings['online-mode']}
@@ -338,8 +360,11 @@ export function SettingsTab({
           </div>
 
           <div>
-            <label className="block text-slate-300 mb-1">อนุญาตการบิน</label>
+            <label htmlFor="qs-allow-flight" className="block text-slate-300 mb-1">
+              อนุญาตการบิน
+            </label>
             <select
+              id="qs-allow-flight"
               className="input"
               disabled={!canManageServers || savingQuick}
               value={quickSettings['allow-flight']}
@@ -493,6 +518,54 @@ export function SettingsTab({
               summary={summary}
               onToast={onToast}
             />
+            <section className="panel flex flex-wrap items-center justify-between gap-3">
+              <div>
+                <h3 className="text-sm font-semibold m-0">
+                  เปิดเซิร์ฟนี้อัตโนมัติเมื่อเปิดโปรแกรม
+                </h3>
+                <p className="text-xs text-[var(--text-secondary)] m-0 mt-0.5">
+                  เมื่อเปิด Voxelyth ระบบจะสั่งเปิดเซิร์ฟเวอร์ "{serverName}" ให้อัตโนมัติ
+                </p>
+              </div>
+              <label className="content-toggle-wrap">
+                <button
+                  type="button"
+                  role="switch"
+                  aria-checked={autoStart}
+                  aria-label="เปิดเซิร์ฟนี้อัตโนมัติเมื่อเปิดโปรแกรม"
+                  disabled={!canManageServers || savingAutoStart}
+                  onClick={async () => {
+                    const nextVal = !autoStart;
+                    setSavingAutoStart(true);
+                    try {
+                      await apiPut(
+                        `/api/servers/${encodeURIComponent(serverName)}/auto-start`,
+                        { autoStart: nextVal },
+                      );
+                      setAutoStart(nextVal);
+                      onToast(
+                        'success',
+                        nextVal
+                          ? `เปิด Auto-Start สำหรับ "${serverName}" แล้ว`
+                          : `ปิด Auto-Start สำหรับ "${serverName}" แล้ว`,
+                      );
+                    } catch (err) {
+                      onToast('error', (err as Error).message);
+                    } finally {
+                      setSavingAutoStart(false);
+                    }
+                  }}
+                  className={`content-toggle ${autoStart ? 'is-on' : ''} ${
+                    savingAutoStart ? 'is-pending' : ''
+                  }`}
+                >
+                  <span className="content-toggle-thumb" />
+                </button>
+                <span className="text-xs font-medium text-slate-200">
+                  {autoStart ? 'เปิดใช้งาน' : 'ปิดอยู่'}
+                </span>
+              </label>
+            </section>
           </div>
 
           {/* 2. เกมเพลย์ & เครือข่าย */}
@@ -514,6 +587,7 @@ export function SettingsTab({
               activeJob={activeJob}
               canManageServers={canManageServers}
               isOwner={currentUser?.role === 'owner'}
+              onConfirm={onConfirm}
               onToast={onToast}
             />
             <details className="rounded-xl border border-[var(--border-default)] bg-[var(--bg-surface)] p-4 space-y-3">

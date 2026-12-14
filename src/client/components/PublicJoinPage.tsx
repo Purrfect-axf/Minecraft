@@ -1,4 +1,5 @@
 import React, { useCallback, useEffect, useState } from 'react';
+import { parseMotdLines } from '../../shared/mc-format.ts';
 import type { PublicJoinInfo } from '../../shared/types.ts';
 import { Icons } from '../lib/icons.tsx';
 import { StatusBadge, TactileButton } from './UiPrimitives.tsx';
@@ -213,8 +214,29 @@ export function PublicJoinPage({ token }: { token: string }) {
           </div>
 
           {data.motd && data.motd !== data.serverName ? (
-            <div className="text-xs text-[var(--text-secondary)] border-t border-[var(--border-subtle)] pt-2.5">
-              {data.motd}
+            <div className="text-xs text-[var(--text-secondary)] border-t border-[var(--border-subtle)] pt-2.5 space-y-0.5">
+              {parseMotdLines(data.motdFormatted || data.motd).map((spans, lineIdx) => (
+                <div key={lineIdx} className="leading-relaxed break-words">
+                  {spans.map((span, spanIdx) => (
+                    <span
+                      key={spanIdx}
+                      style={{
+                        color: span.color,
+                        fontWeight: span.bold ? 700 : undefined,
+                        fontStyle: span.italic ? 'italic' : undefined,
+                        textDecoration: [
+                          span.underline ? 'underline' : '',
+                          span.strikethrough ? 'line-through' : '',
+                        ]
+                          .filter(Boolean)
+                          .join(' ') || undefined,
+                      }}
+                    >
+                      {span.text}
+                    </span>
+                  ))}
+                </div>
+              ))}
             </div>
           ) : null}
 

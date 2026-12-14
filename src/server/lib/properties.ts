@@ -115,12 +115,14 @@ export async function writeServerProperties(
     rconPassword,
     motd,
     serverIp = '',
+    onlineMode = false,
   }: {
     port: number;
     rconPort: number;
     rconPassword: string;
     motd?: string;
     serverIp?: string;
+    onlineMode?: boolean;
   },
 ): Promise<void> {
   const updates: Record<string, string> = {
@@ -129,7 +131,7 @@ export async function writeServerProperties(
     'enable-rcon': 'true',
     'rcon.port': String(rconPort),
     'rcon.password': rconPassword,
-    'online-mode': 'false',
+    'online-mode': onlineMode ? 'true' : 'false',
     'allow-flight': 'true',
     pvp: 'true',
   };

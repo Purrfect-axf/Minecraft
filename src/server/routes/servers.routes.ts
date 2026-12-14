@@ -5,6 +5,7 @@ import path from 'node:path';
 import { Hono } from 'hono';
 import type { DashboardDatabase } from '../db/sqlite.ts';
 import { fsOpWithRetry, isLockError } from '../lib/fs-utils.ts';
+import { requireRole } from '../middleware/auth.ts';
 import {
   readPropertiesFile,
   setServerProperty,
@@ -263,6 +264,9 @@ export function createServersRoutes({
           loaderVersion: parsed.loaderVersion
             ? String(parsed.loaderVersion)
             : undefined,
+          onlineMode:
+            String(parsed.onlineMode ?? '').toLowerCase() === 'true' ||
+            String(parsed.onlineMode ?? '') === '1',
         };
       } else {
         payload = await readJsonBody<CreateServerPayload & Record<string, unknown>>(c);
@@ -529,6 +533,39 @@ export function createServersRoutes({
       );
     }
   });
+
+  router.put(
+    '/servers/:name/auto-start',
+    requireRole('owner', 'admin'),
+    async (c) => {
+      const serverName = c.req.param('name');
+      const body = await readJsonBody<{ autoStart?: unknown }>(c);
+      const autoStart = Boolean(body.autoStart);
+      try {
+        serverPaths.assertServerName(serverName);
+        const serverDir = serverPaths.resolveServer(serverName);
+        if (!fs.existsSync(serverDir)) {
+          return c.json({ success: false, error: 'ไม่พบเซิร์ฟเวอร์' }, 404);
+        }
+        const metaPath = path.join(serverDir, '.panel-meta.json');
+        const existing = (await serverInstaller.getServerMeta(serverName)) || {};
+        const nextMeta = { ...existing, autoStart };
+        await fsp.writeFile(
+          metaPath,
+          `${JSON.stringify(nextMeta, null, 2)}\n`,
+          'utf8',
+        );
+        telemetryService.setServerAutoStartCached(serverName, autoStart);
+        recordAudit(db, c, 'server.auto_start', serverName, { autoStart });
+        return c.json({ success: true, serverName, autoStart });
+      } catch (e) {
+        return c.json(
+          { success: false, error: (e as Error).message },
+          getErrorStatus(e, 400),
+        );
+      }
+    },
+  );
 
   return router;
 }

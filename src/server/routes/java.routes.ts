@@ -2,6 +2,7 @@ import { Hono } from 'hono';
 import type { DashboardDatabase } from '../db/sqlite.ts';
 import { requireRole } from '../middleware/auth.ts';
 import type { JavaRuntimeService } from '../services/java-runtime-service.ts';
+import type { ProcessManager } from '../services/process-manager.ts';
 import {
   type AppEnv,
   getErrorStatus,
@@ -11,9 +12,11 @@ import {
 
 export function createJavaRoutes({
   javaRuntimeService,
+  processManager,
   db,
 }: {
   javaRuntimeService: JavaRuntimeService;
+  processManager?: ProcessManager;
   db: DashboardDatabase;
 }) {
   const router = new Hono<AppEnv>();
@@ -66,6 +69,37 @@ export function createJavaRoutes({
     },
   );
 
+  router.delete(
+    '/java/runtimes/:major',
+    requireRole('owner', 'admin'),
+    async (c) => {
+      const major = Number.parseInt(c.req.param('major'), 10);
+      try {
+        const result = await javaRuntimeService.deleteManagedJava(major, {
+          isServerRunning: (name) => {
+            if (!processManager) return false;
+            if (processManager.isAliveCached(name)) return true;
+            const st = processManager.getLifecycleState(name, false);
+            return st === 'starting' || st === 'online' || st === 'stopping';
+          },
+        });
+        recordAudit(db, c, 'java.delete', null, {
+          major: result.deletedMajor,
+        });
+        return c.json({
+          success: true,
+          ...result,
+          message: `ลบ Java ${result.deletedMajor} เรียบร้อยแล้ว`,
+        });
+      } catch (e) {
+        return c.json(
+          { success: false, error: (e as Error).message },
+          getErrorStatus(e, 400),
+        );
+      }
+    },
+  );
+
   router.get('/servers/:name/java/status', async (c) => {
     const serverName = c.req.param('name');
     const refresh = c.req.query('refresh') === 'true';
@@ -103,6 +137,37 @@ export function createJavaRoutes({
           resolvedMajor: status.resolvedRuntime?.major ?? null,
         });
         return c.json({ success: true, ...status });
+      } catch (e) {
+        return c.json(
+          { success: false, error: (e as Error).message },
+          getErrorStatus(e, 400),
+        );
+      }
+    },
+  );
+
+  router.delete(
+    '/java/runtimes/:major',
+    requireRole('owner', 'admin'),
+    async (c) => {
+      const major = Number.parseInt(c.req.param('major'), 10);
+      try {
+        const result = await javaRuntimeService.deleteManagedJava(major, {
+          isServerRunning: (name) => {
+            if (!processManager) return false;
+            if (processManager.isAliveCached(name)) return true;
+            const st = processManager.getLifecycleState(name, false);
+            return st === 'starting' || st === 'online' || st === 'stopping';
+          },
+        });
+        recordAudit(db, c, 'java.delete', null, {
+          major: result.deletedMajor,
+        });
+        return c.json({
+          success: true,
+          ...result,
+          message: `ลบ Java ${result.deletedMajor} เรียบร้อยแล้ว`,
+        });
       } catch (e) {
         return c.json(
           { success: false, error: (e as Error).message },

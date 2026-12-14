@@ -77,7 +77,11 @@ export function getRequiredJavaForMc(gameVersion?: string): JavaRequirement {
   const minor = Number.parseInt(match[2], 10);
   const patch = match[3] ? Number.parseInt(match[3], 10) : 0;
 
-  if (major >= 26 || major > 1) {
+  if (major >= 26) {
+    return { minMajor: 25, recommendedMajor: 25 };
+  }
+
+  if (major > 1) {
     return { minMajor: 21, recommendedMajor: 21 };
   }
 
@@ -757,6 +761,66 @@ export class JavaRuntimeService {
   async resolveJavaForServer(serverName: string): Promise<string | null> {
     const status = await this.getServerJavaStatus(serverName);
     return status.resolvedRuntime?.path ?? null;
+  }
+
+  async deleteManagedJava(
+    major: number,
+    options: { isServerRunning?: (serverName: string) => boolean } = {},
+  ): Promise<{ deletedMajor: number; deletedPath: string }> {
+    if (!Number.isInteger(major) || major < 1 || major > 99) {
+      throw new JavaRuntimeError(`เวอร์ชัน Java ไม่ถูกต้อง (${major})`, 400);
+    }
+    if (this.installingMajors.has(major)) {
+      throw new JavaRuntimeError(
+        `กำลังติดตั้ง Java ${major} อยู่ ไม่สามารถลบในขณะนี้ได้`,
+        409,
+      );
+    }
+
+    const targetDir = path.resolve(this.runtimesDir, `java-${major}`);
+    const rel = path.relative(this.runtimesDir, targetDir);
+    if (!rel || rel.startsWith('..') || path.isAbsolute(rel)) {
+      throw new JavaRuntimeError('เส้นทาง Java Runtime ไม่ถูกต้อง', 400);
+    }
+    if (!fs.existsSync(targetDir)) {
+      throw new JavaRuntimeError(
+        `ไม่พบ Java ${major} ที่ติดตั้งผ่านโปรแกรม`,
+        404,
+      );
+    }
+
+    if (options.isServerRunning && fs.existsSync(this.serverPaths.root)) {
+      const targetKey = this.normalizePathKey(targetDir);
+      const targetPrefix = targetKey.endsWith(path.sep)
+        ? targetKey
+        : `${targetKey}${path.sep}`;
+      const entries = await fsp.readdir(this.serverPaths.root, {
+        withFileTypes: true,
+      });
+      for (const entry of entries) {
+        if (!entry.isDirectory() || entry.name.startsWith('.')) continue;
+        if (!options.isServerRunning(entry.name)) continue;
+        try {
+          const resolvedPath = await this.resolveJavaForServer(entry.name);
+          if (resolvedPath) {
+            const key = this.normalizePathKey(resolvedPath);
+            if (key === targetKey || key.startsWith(targetPrefix)) {
+              throw new JavaRuntimeError(
+                `ไม่สามารถลบ Java ${major} ได้ เนื่องจากเซิร์ฟเวอร์ "${entry.name}" กำลังใช้งานอยู่`,
+                409,
+              );
+            }
+          }
+        } catch (err) {
+          if (err instanceof JavaRuntimeError) throw err;
+        }
+      }
+    }
+
+    await fsOpWithRetry(() => fsp.rm(targetDir, { recursive: true, force: true }));
+    this.cachedRuntimes = null;
+    this.cacheExpiresAt = 0;
+    return { deletedMajor: major, deletedPath: targetDir };
   }
 
   async setServerJavaPath(

@@ -2,11 +2,13 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { Hono } from 'hono';
 import type { DashboardDatabase } from '../db/sqlite.ts';
+import { requireRole } from '../middleware/auth.ts';
 import {
   BackupConflictError,
   type BackupService,
 } from '../services/backup-service.ts';
 import type { FileService } from '../services/file-service.ts';
+import type { ProcessManager } from '../services/process-manager.ts';
 import {
   type AppEnv,
   getErrorStatus,
@@ -17,10 +19,12 @@ import {
 export function createBackupsRoutes({
   backupService,
   fileService,
+  processManager,
   db,
 }: {
   backupService: BackupService;
   fileService: FileService;
+  processManager?: ProcessManager;
   db: DashboardDatabase;
 }) {
   const router = new Hono<AppEnv>();
@@ -115,6 +119,44 @@ export function createBackupsRoutes({
       );
     }
   });
+
+  router.post(
+    '/backups/restore',
+    requireRole('owner', 'admin'),
+    async (c) => {
+      const { serverName, fileName } = await readJsonBody<{
+        serverName?: string;
+        fileName?: string;
+      }>(c);
+      if (!serverName || !fileName) {
+        return c.json({ success: false, error: 'ข้อมูลไม่ครบ' }, 400);
+      }
+      try {
+        const result = await backupService.restoreBackup(serverName, fileName, {
+          isServerRunning: () => {
+            if (!processManager) return false;
+            if (processManager.isAliveCached(serverName)) return true;
+            const st = processManager.getLifecycleState(serverName, false);
+            return st === 'starting' || st === 'online' || st === 'stopping';
+          },
+        });
+        recordAudit(db, c, 'backup.restore', serverName, {
+          fileName,
+          restoredWorlds: result.restoredWorlds,
+          safetyBackupFile: result.safetyBackupFile,
+        });
+        return c.json({ success: true, ...result });
+      } catch (e) {
+        if (e instanceof BackupConflictError) {
+          return c.json({ success: false, error: e.message }, 409);
+        }
+        return c.json(
+          { success: false, error: (e as Error).message },
+          getErrorStatus(e, 400),
+        );
+      }
+    },
+  );
 
   router.get('/download', (c) => {
     const serverName = c.req.query('serverName') || '';

@@ -10,6 +10,47 @@ export const MAX_READ_BYTES = 2 * 1024 * 1024; // 2MB
 export const MAX_ICON_BYTES = 2 * 1024 * 1024; // 2MB
 const PNG_SIGNATURE = Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]);
 
+export const BINARY_FILE_EXTENSIONS = new Set([
+  '.jar',
+  '.zip',
+  '.gz',
+  '.tgz',
+  '.tar',
+  '.7z',
+  '.rar',
+  '.png',
+  '.jpg',
+  '.jpeg',
+  '.gif',
+  '.webp',
+  '.ico',
+  '.bmp',
+  '.dat',
+  '.dat_old',
+  '.mca',
+  '.mcr',
+  '.nbt',
+  '.db',
+  '.sqlite',
+  '.sqlite3',
+  '.exe',
+  '.dll',
+  '.so',
+  '.dylib',
+  '.ogg',
+  '.mp3',
+  '.wav',
+  '.class',
+  '.pdf',
+]);
+
+export function isBinaryFileName(fileName: string): boolean {
+  const lower = path.basename(fileName || '').toLowerCase();
+  const dot = lower.lastIndexOf('.');
+  if (dot <= 0) return false;
+  return BINARY_FILE_EXTENSIONS.has(lower.slice(dot));
+}
+
 export class FileServiceError extends Error {
   public readonly status: number;
 
@@ -98,6 +139,30 @@ export class FileService {
     const stats = await fsp.stat(target);
     if (stats.isDirectory()) {
       throw new FileServiceError('ไม่สามารถอ่านโฟลเดอร์เป็นไฟล์ข้อความได้', 400);
+    }
+
+    if (isBinaryFileName(target)) {
+      throw new FileServiceError(
+        'ไฟล์นี้เป็นไฟล์ Binary ไม่สามารถเปิดแก้ไขเป็นข้อความได้',
+        400,
+      );
+    }
+
+    const probeLen = Math.min(stats.size, 8192);
+    if (probeLen > 0) {
+      const probeBuf = Buffer.alloc(probeLen);
+      const probeHandle = await fsp.open(target, 'r');
+      try {
+        await probeHandle.read(probeBuf, 0, probeLen, 0);
+      } finally {
+        await probeHandle.close();
+      }
+      if (probeBuf.includes(0)) {
+        throw new FileServiceError(
+          'ไฟล์นี้เป็นไฟล์ Binary ไม่สามารถเปิดแก้ไขเป็นข้อความได้',
+          400,
+        );
+      }
     }
 
     if (stats.size > MAX_READ_BYTES) {
@@ -248,6 +313,70 @@ export class FileService {
     if (fs.existsSync(target)) {
       await fsOpWithRetry(() => fsp.rm(target, { recursive: true, force: true }));
     }
+  }
+
+  async createFile(
+    serverName: string,
+    subPath: string,
+    fileName: string,
+    content = '',
+  ): Promise<{ fileName: string; relativePath: string }> {
+    const safeName = this.serverPaths.assertSafeEntryName(fileName);
+    if (isBinaryFileName(safeName)) {
+      throw new FileServiceError(
+        'ไม่สามารถสร้างไฟล์นามสกุล Binary ผ่านตัวแก้ไขข้อความได้',
+        400,
+      );
+    }
+    const parentDir = this.serverPaths.resolveServerFile(
+      serverName,
+      subPath || '',
+    );
+    await fsp.mkdir(parentDir, { recursive: true });
+    const target = this.serverPaths.resolveWithin(parentDir, safeName);
+    if (fs.existsSync(target)) {
+      throw new FileServiceError(`มีไฟล์หรือโฟลเดอร์ชื่อ "${safeName}" อยู่แล้ว`, 409);
+    }
+    await fsp.writeFile(target, String(content ?? ''), 'utf8');
+    const relativePath = subPath
+      ? `${subPath.replace(/\\/g, '/').replace(/\/+$/, '')}/${safeName}`
+      : safeName;
+    return { fileName: safeName, relativePath };
+  }
+
+  async removeMany(
+    serverName: string,
+    filePaths: string[],
+  ): Promise<{ deletedCount: number; deleted: string[] }> {
+    if (!Array.isArray(filePaths) || filePaths.length === 0) {
+      throw new FileServiceError('กรุณาเลือกอย่างน้อย 1 รายการเพื่อลบ', 400);
+    }
+    if (filePaths.length > 200) {
+      throw new FileServiceError('ลบพร้อมกันได้สูงสุด 200 รายการต่อครั้ง', 400);
+    }
+    // Validate all targets before mutating disk
+    const resolvedTargets: Array<{ rel: string; full: string }> = [];
+    for (const rawRel of filePaths) {
+      const rel = String(rawRel || '').trim();
+      if (!rel) {
+        throw new FileServiceError(
+          'ไม่อนุญาตให้ลบโฟลเดอร์หลักของเซิร์ฟเวอร์ผ่าน API นี้',
+          400,
+        );
+      }
+      const full = this.serverPaths.resolveServerFile(serverName, rel);
+      resolvedTargets.push({ rel, full });
+    }
+    const deleted: string[] = [];
+    for (const item of resolvedTargets) {
+      if (fs.existsSync(item.full)) {
+        await fsOpWithRetry(() =>
+          fsp.rm(item.full, { recursive: true, force: true }),
+        );
+        deleted.push(item.rel);
+      }
+    }
+    return { deletedCount: deleted.length, deleted };
   }
 
   async mkdir(serverName: string, subPath: string, folderName: string): Promise<void> {

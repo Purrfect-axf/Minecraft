@@ -4,8 +4,12 @@ import type {
   ServerJavaStatus,
   ServerSummary,
 } from '../../../shared/types.ts';
-import { apiGet, apiPost, apiPut } from '../../lib/api.ts';
+import { apiDelete, apiGet, apiPost, apiPut } from '../../lib/api.ts';
 import { Icons } from '../../lib/icons.tsx';
+import type {
+  ConfirmDialogRequest,
+  ConfirmDialogResult,
+} from '../ConfirmDialog.tsx';
 import { FolderPickerModal } from '../FolderPickerModal.tsx';
 import { GpuProgressBar, TactileButton } from '../UiPrimitives.tsx';
 
@@ -15,6 +19,7 @@ export function JavaRuntimeCard({
   activeJob = null,
   canManageServers = true,
   isOwner = false,
+  onConfirm,
   onToast,
 }: {
   serverName: string;
@@ -22,6 +27,7 @@ export function JavaRuntimeCard({
   activeJob?: JobProgress | null;
   canManageServers?: boolean;
   isOwner?: boolean;
+  onConfirm?: (req: ConfirmDialogRequest) => Promise<ConfirmDialogResult>;
   onToast: (kind: 'success' | 'error' | 'warning' | 'info', msg: string) => void;
 }) {
   const [status, setStatus] = useState<ServerJavaStatus | null>(null);
@@ -29,6 +35,7 @@ export function JavaRuntimeCard({
   const [scanning, setScanning] = useState(false);
   const [saving, setSaving] = useState(false);
   const [installingMajor, setInstallingMajor] = useState<number | null>(null);
+  const [deletingMajor, setDeletingMajor] = useState<number | null>(null);
   const [selectedPath, setSelectedPath] = useState('');
   const [otherMajorInput, setOtherMajorInput] = useState('');
   const [javaPickerOpen, setJavaPickerOpen] = useState(false);
@@ -313,10 +320,15 @@ export function JavaRuntimeCard({
       {/* Selector */}
       <div className="flex flex-col sm:flex-row sm:items-end gap-2.5 text-xs">
         <div className="flex-1 min-w-0">
-          <label className="block text-[var(--text-secondary)] font-medium mb-1">
+          <label
+            htmlFor="server-java-select"
+            className="block text-[var(--text-secondary)] font-medium mb-1"
+          >
             เลือก Java สำหรับเซิร์ฟนี้
           </label>
           <select
+            id="server-java-select"
+            aria-label="เลือก Java สำหรับเซิร์ฟนี้"
             className="input"
             disabled={!canManageServers || saving || loading}
             value={selectedPath}
@@ -477,6 +489,65 @@ export function JavaRuntimeCard({
               ) : null}
             </div>
           ) : null}
+
+          {(() => {
+            const managedRuntimes = (status?.runtimes || []).filter(
+              (rt) => rt.source === 'managed',
+            );
+            if (managedRuntimes.length === 0) return null;
+            return (
+              <div className="pt-2 border-t border-[var(--border-subtle)] space-y-1.5">
+                <div className="text-[11px] text-[var(--text-muted)]">
+                  Java ที่ดาวน์โหลดผ่านโปรแกรม ({managedRuntimes.length} รุ่น):
+                </div>
+                <div className="flex flex-wrap items-center gap-1.5">
+                  {managedRuntimes.map((rt) => (
+                    <span
+                      key={rt.id}
+                      className="inline-flex items-center gap-1.5 pl-2.5 pr-1 py-1 rounded-md border border-[var(--border-default)] bg-[var(--bg-input)] text-[11px] text-slate-200"
+                    >
+                      <span>
+                        Java {rt.major}{' '}
+                        <span className="text-slate-400 mono">({rt.versionText})</span>
+                      </span>
+                      <button
+                        type="button"
+                        disabled={isInstalling || deletingMajor !== null}
+                        title={`ลบ Java ${rt.major} ที่โหลดผ่านโปรแกรม`}
+                        aria-label={`ลบ Java ${rt.major}`}
+                        onClick={async () => {
+                          if (onConfirm) {
+                            const ok = await onConfirm({
+                              title: `ลบ Java ${rt.major} ที่ดาวน์โหลดมา`,
+                              description: `ลบไฟล์ Java ${rt.major} (${rt.versionText}) ออกจากโฟลเดอร์ runtimes เพื่อคืนพื้นที่ดิสก์? (หากมีเซิร์ฟเวอร์กำลังรันด้วยรุ่นนี้ระบบจะไม่อนุญาตให้ลบ)`,
+                              confirmLabel: 'ลบ Java นี้',
+                              variant: 'danger',
+                            });
+                            if (!ok.confirmed) return;
+                          }
+                          setDeletingMajor(rt.major);
+                          try {
+                            const res = await apiDelete<{ message?: string }>(
+                              `/api/java/runtimes/${rt.major}`,
+                            );
+                            onToast('success', res.message || `ลบ Java ${rt.major} แล้ว`);
+                            await loadStatus(true);
+                          } catch (err) {
+                            onToast('error', (err as Error).message);
+                          } finally {
+                            setDeletingMajor(null);
+                          }
+                        }}
+                        className="p-0.5 rounded text-slate-400 hover:text-red-300 hover:bg-red-500/15 cursor-pointer bg-transparent border-0"
+                      >
+                        <Icons.Trash size={12} />
+                      </button>
+                    </span>
+                  ))}
+                </div>
+              </div>
+            );
+          })()}
         </div>
       ) : null}
 

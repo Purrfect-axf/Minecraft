@@ -86,6 +86,7 @@ export function ContentBrowseView({
   activeJob,
   onInstalled,
   onServerCreated,
+  onOpenIntegrations,
   onConfirm,
   onToast,
 }: {
@@ -99,6 +100,7 @@ export function ContentBrowseView({
   activeJob: JobProgress | null;
   onInstalled: () => void;
   onServerCreated: (serverName: string) => void;
+  onOpenIntegrations?: () => void;
   onConfirm: (req: ConfirmDialogRequest) => Promise<ConfirmDialogResult>;
   onToast: (kind: 'success' | 'error' | 'warning' | 'info', msg: string) => void;
 }) {
@@ -1216,33 +1218,45 @@ export function ContentBrowseView({
                 ยังไม่ได้ตั้งค่า CurseForge API Key
               </h3>
               <p className="text-xs text-slate-300 m-0 leading-relaxed">
-                เพื่อความปลอดภัย Dashboard จะไม่อนุญาตให้กรอก API Key บนหน้าเว็บหรือ localStorage แต่จะอ่านจากไฟล์ <code className="mono">.env</code> บนเครื่องเซิร์ฟเวอร์เท่านั้น
+                เจ้าของเครื่อง (Owner) สามารถวางและทดสอบ CurseForge Core API Key ได้ทันทีที่หน้า{' '}
+                <strong className="text-slate-100">ตั้งค่าระบบ → API &amp; การเชื่อมต่อ</strong>{' '}
+                (ระบบบันทึกลง <code className="mono">.env</code> และมีผลทันทีโดยไม่ต้องรีสตาร์ต)
               </p>
             </div>
           </div>
 
           <ol className="text-xs text-slate-200 space-y-1.5 pl-5 m-0 list-decimal">
             <li>
-              ขอ API Key ฟรีได้ที่{' '}
+              ขอ Core API Key ฟรี (ขึ้นต้นด้วย <code className="mono text-amber-300">$2a$10$</code>) ได้ที่{' '}
               <a
-                href="https://console.curseforge.com/"
+                href="https://console.curseforge.com/#/api-keys"
                 target="_blank"
                 rel="noopener noreferrer"
                 className="text-blue-400 hover:underline"
               >
-                console.curseforge.com
+                console.curseforge.com/#/api-keys
               </a>
             </li>
             <li>
-              เพิ่มบรรทัด <code className="mono text-amber-300">CURSEFORGE_API_KEY=your_key_here</code> ลงในไฟล์ <code className="mono">.env</code>
+              ไปที่ <strong className="text-slate-100">ตั้งค่าระบบ → API &amp; การเชื่อมต่อ</strong> วางคีย์ กดทดสอบ แล้วกดบันทึก
             </li>
-            <li>รีสตาร์ต Dashboard แล้วกลับมาเลือก CurseForge อีกครั้ง</li>
+            <li>กลับมาเลือก CurseForge ในหน้านี้ได้ทันที</li>
           </ol>
 
-          <div>
+          <div className="flex flex-wrap items-center gap-2">
+            {onOpenIntegrations ? (
+              <TactileButton
+                type="button"
+                className="btn btn-primary btn-sm"
+                onClick={onOpenIntegrations}
+              >
+                <Icons.Key size={14} />
+                <span>ไปตั้งค่า API Key</span>
+              </TactileButton>
+            ) : null}
             <TactileButton
               type="button"
-              className="btn btn-primary btn-sm"
+              className={`btn btn-sm ${onOpenIntegrations ? 'btn-secondary' : 'btn-primary'}`}
               onClick={() => {
                 setProvider('modrinth');
                 setPage(1);

@@ -59,6 +59,38 @@ export function createFilesRoutes({
     }
   });
 
+  router.post('/files/create', async (c) => {
+    const {
+      serverName = '',
+      subPath = '',
+      fileName = '',
+      content = '',
+    } = await readJsonBody<{
+      serverName?: string;
+      subPath?: string;
+      fileName?: string;
+      content?: string;
+    }>(c);
+    try {
+      const result = await fileService.createFile(
+        serverName,
+        subPath,
+        fileName,
+        content,
+      );
+      recordAudit(db, c, 'file.create', serverName, {
+        subPath,
+        fileName: result.fileName,
+      });
+      return c.json({ success: true, ...result });
+    } catch (e) {
+      return c.json(
+        { success: false, error: (e as Error).message },
+        getErrorStatus(e, 400),
+      );
+    }
+  });
+
   router.post('/files/write', async (c) => {
     const { serverName = '', filePath = '', content = '' } = await readJsonBody<{
       serverName?: string;
@@ -112,6 +144,26 @@ export function createFilesRoutes({
       await fileService.remove(serverName, filePath);
       recordAudit(db, c, 'file.delete', serverName, { filePath });
       return c.json({ success: true });
+    } catch (e) {
+      return c.json(
+        { success: false, error: (e as Error).message },
+        getErrorStatus(e, 400),
+      );
+    }
+  });
+
+  router.post('/files/bulk-delete', async (c) => {
+    const { serverName = '', paths = [] } = await readJsonBody<{
+      serverName?: string;
+      paths?: string[];
+    }>(c);
+    try {
+      const result = await fileService.removeMany(serverName, paths);
+      recordAudit(db, c, 'file.bulk_delete', serverName, {
+        count: result.deletedCount,
+        paths: result.deleted.slice(0, 20),
+      });
+      return c.json({ success: true, ...result });
     } catch (e) {
       return c.json(
         { success: false, error: (e as Error).message },

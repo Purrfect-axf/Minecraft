@@ -11,7 +11,7 @@ import { GpuProgressBar, TactileButton } from './UiPrimitives.tsx';
 interface JvmConfigResponse {
   preset: JvmPreset;
   ramGb: number;
-  targetFile: 'user_jvm_args.txt' | 'run.bat';
+  targetFile: 'user_jvm_args.txt' | 'run.bat' | 'start.bat';
   flags: string[];
   hostTotalRamGb: number;
   safeMaxRamGb: number;
@@ -77,7 +77,7 @@ export function JvmFlagsCard({
 }) {
   const [preset, setPreset] = useState<JvmPreset>('aikar');
   const [ramGb, setRamGb] = useState(4);
-  const [targetFile, setTargetFile] = useState<'user_jvm_args.txt' | 'run.bat'>('run.bat');
+  const [targetFile, setTargetFile] = useState<'user_jvm_args.txt' | 'run.bat' | 'start.bat'>('run.bat');
   const [hostTotalRamGb, setHostTotalRamGb] = useState(16);
   const [safeMaxRamGb, setSafeMaxRamGb] = useState(12);
   const [showFlags, setShowFlags] = useState(false);

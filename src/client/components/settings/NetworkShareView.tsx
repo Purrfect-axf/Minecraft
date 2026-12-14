@@ -562,7 +562,38 @@ export function NetworkShareView({
 
         {status?.shareConfig.publicJoinEnabled && status.shareConfig.publicJoinToken ? (
           (() => {
-            const joinUrl = `${window.location.origin}/join/${status.shareConfig.publicJoinToken}`;
+            const extractHost = (addr?: string | null): string => {
+              const raw = String(addr || '').trim();
+              if (!raw) return '';
+              try {
+                const u = new URL(/^[a-z]+:\/\//i.test(raw) ? raw : `http://${raw}`);
+                return u.hostname;
+              } catch {
+                return raw.replace(/:\d+$/, '');
+              }
+            };
+            const locHost = window.location.hostname.toLowerCase();
+            const isLocalOrigin =
+              locHost === '127.0.0.1' ||
+              locHost === 'localhost' ||
+              locHost === '::1' ||
+              locHost === '[::1]';
+            const reachableHost = isLocalOrigin
+              ? extractHost(status.publicHostEnv) ||
+                extractHost(status.radminAddress) ||
+                extractHost(status.lanAddress) ||
+                window.location.hostname
+              : window.location.hostname;
+            const hostPart = reachableHost.includes(':') && !reachableHost.startsWith('[')
+              ? `[${reachableHost}]`
+              : reachableHost;
+            const portPart = window.location.port ? `:${window.location.port}` : '';
+            const resolvedOrigin = `${window.location.protocol}//${hostPart}${portPart}`;
+            const joinUrl = `${resolvedOrigin}/join/${status.shareConfig.publicJoinToken}`;
+            const resolvedIsLocal =
+              reachableHost === '127.0.0.1' ||
+              reachableHost === 'localhost' ||
+              reachableHost === '::1';
             return (
               <div className="rounded-lg border border-[var(--border-default)] bg-[var(--bg-input)] p-3 space-y-2.5">
                 <div className="flex flex-col sm:flex-row sm:items-center gap-2">
@@ -621,6 +652,15 @@ export function NetworkShareView({
                     ) : null}
                   </div>
                 </div>
+                {resolvedIsLocal ? (
+                  <p className="text-[11px] text-amber-300 m-0">
+                    คำเตือน: ลิงก์นี้ใช้ 127.0.0.1 เพื่อนเครื่องอื่นจะเปิดไม่ได้ กรุณาเปิด Radmin VPN หรือเชื่อม LAN แล้วรีเฟรช
+                  </p>
+                ) : isLocalOrigin ? (
+                  <p className="text-[11px] text-slate-400 m-0">
+                    ระบบใช้ที่อยู่เครือข่าย ({reachableHost}) แทน 127.0.0.1 อัตโนมัติเพื่อให้เพื่อนในวงเดียวกันเปิดได้ทันที
+                  </p>
+                ) : null}
               </div>
             );
           })()

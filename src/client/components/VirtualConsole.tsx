@@ -745,7 +745,9 @@ export function VirtualConsole({
         <span>
           Uptime:{' '}
           <strong className="text-slate-200 tabular-nums">
-            {summary?.uptime || '0 ชั่วโมง 0 นาที'}
+            {summary?.state === 'online' || summary?.state === 'starting'
+              ? summary.uptime || '0 ชั่วโมง 0 นาที'
+              : 'ปิดอยู่'}
           </strong>
         </span>
         <span>

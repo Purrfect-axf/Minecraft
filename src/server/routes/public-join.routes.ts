@@ -1,6 +1,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { Hono } from 'hono';
+import { decodeJavaPropertiesMotd } from '../../shared/mc-format.ts';
 import type { PublicJoinInfo, PublicJoinModItem } from '../../shared/types.ts';
 import type { DashboardDatabase } from '../db/sqlite.ts';
 import { getPreferredLanIp, getRadminIp } from '../lib/fs-utils.ts';
@@ -213,7 +214,9 @@ export function createPublicJoinRoutes({
         radminAddress ||
         lanAddress;
 
-      const motd = stripMcFormatting(props.motd || '') || cfg.serverName;
+      const decodedMotd = decodeJavaPropertiesMotd(props.motd || '');
+      const motd = stripMcFormatting(decodedMotd) || cfg.serverName;
+      const motdFormatted = decodedMotd.trim() || cfg.serverName;
       const hasIcon = fs.existsSync(
         serverPaths.resolveServerFile(cfg.serverName, 'server-icon.png'),
       );
@@ -231,6 +234,7 @@ export function createPublicJoinRoutes({
         playersOnline,
         playersMax,
         motd,
+        motdFormatted,
         connectAddress,
         radminAddress,
         lanAddress,

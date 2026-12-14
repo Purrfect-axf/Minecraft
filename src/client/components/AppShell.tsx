@@ -445,29 +445,84 @@ export function AppShell({
                     ) : null}
                   </div>
 
-                  {servers.length > 1 ? (
-                    <div className="relative flex items-center gap-2 rounded-lg border px-2.5 py-1.5 bg-[var(--bg-input)] border-[var(--border-default)]">
-                      <StatusDot state={activeSummary?.state ?? 'offline'} />
-                      <select
-                        aria-label="เลือกเซิร์ฟเวอร์"
-                        value={activeServer || ''}
-                        onChange={(e) => {
-                          onSelectServer(e.target.value);
-                          onSelectWorkspaceView?.('server');
-                          setDrawerOpen(false);
-                        }}
-                        className="w-full bg-transparent text-sm font-semibold text-[var(--text-primary)] focus:outline-none cursor-pointer"
-                      >
-                        {servers.map((srv) => (
-                          <option
+                  {servers.length > 1 && servers.length <= 6 ? (
+                    <div className="space-y-1">
+                      {servers.map((srv) => {
+                        const isSelected = srv.name === activeServer;
+                        const isLive =
+                          srv.state === 'online' || srv.state === 'starting';
+                        return (
+                          <button
                             key={srv.name}
-                            value={srv.name}
-                            style={{ backgroundColor: 'var(--bg-elevated)' }}
+                            type="button"
+                            onClick={() => {
+                              onSelectServer(srv.name);
+                              onSelectWorkspaceView?.('server');
+                              setDrawerOpen(false);
+                            }}
+                            className={`w-full flex items-center justify-between gap-2 rounded-lg border px-2.5 py-1.5 text-left transition-colors cursor-pointer ${
+                              isSelected
+                                ? 'bg-[var(--accent-soft)] border-[var(--accent-soft-border)] text-[var(--text-primary)]'
+                                : 'bg-[var(--bg-input)] border-[var(--border-default)] text-[var(--text-secondary)] hover:border-[var(--border-strong)] hover:text-[var(--text-primary)]'
+                            }`}
                           >
-                            {srv.name}
-                          </option>
-                        ))}
-                      </select>
+                            <div className="flex items-center gap-2 min-w-0">
+                              <StatusDot state={srv.state} />
+                              <span className="text-xs font-semibold truncate">
+                                {srv.name}
+                              </span>
+                            </div>
+                            <div className="flex items-center gap-1.5 shrink-0 text-[10px] tabular-nums">
+                              {srv.autoStart ? (
+                                <span
+                                  className="px-1 py-0.5 rounded bg-emerald-500/15 text-emerald-300 border border-emerald-500/30 font-semibold"
+                                  title="เปิดอัตโนมัติเมื่อเปิดโปรแกรม"
+                                >
+                                  AUTO
+                                </span>
+                              ) : null}
+                              {isLive ? (
+                                <span className="text-emerald-300 font-medium">
+                                  {srv.playersOnline}/{srv.playersMax}
+                                </span>
+                              ) : null}
+                            </div>
+                          </button>
+                        );
+                      })}
+                    </div>
+                  ) : servers.length > 6 ? (
+                    <div className="space-y-1.5">
+                      <div className="relative flex items-center gap-2 rounded-lg border px-2.5 py-1.5 bg-[var(--bg-input)] border-[var(--border-default)]">
+                        <StatusDot state={activeSummary?.state ?? 'offline'} />
+                        <select
+                          aria-label="เลือกเซิร์ฟเวอร์"
+                          value={activeServer || ''}
+                          onChange={(e) => {
+                            onSelectServer(e.target.value);
+                            onSelectWorkspaceView?.('server');
+                            setDrawerOpen(false);
+                          }}
+                          className="w-full bg-transparent text-sm font-semibold text-[var(--text-primary)] focus:outline-none cursor-pointer"
+                        >
+                          {servers.map((srv) => (
+                            <option
+                              key={srv.name}
+                              value={srv.name}
+                              style={{ backgroundColor: 'var(--bg-elevated)' }}
+                            >
+                              {srv.state === 'online' ? '● ' : srv.state === 'starting' ? '◐ ' : '○ '}
+                              {srv.name}
+                              {srv.state === 'online'
+                                ? ` (${srv.playersOnline}/${srv.playersMax})`
+                                : ''}
+                            </option>
+                          ))}
+                        </select>
+                      </div>
+                      <div className="text-[11px] text-[var(--text-muted)] px-1 tabular-nums">
+                        ออนไลน์ {servers.filter((s) => s.state === 'online').length} / {servers.length} เซิร์ฟ
+                      </div>
                     </div>
                   ) : (
                     <button

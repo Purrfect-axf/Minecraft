@@ -74,8 +74,12 @@ describe('Feature 3: Java Version Manager', () => {
       recommendedMajor: 21,
     });
     expect(getRequiredJavaForMc('26.1')).toEqual({
-      minMajor: 21,
-      recommendedMajor: 21,
+      minMajor: 25,
+      recommendedMajor: 25,
+    });
+    expect(getRequiredJavaForMc('26.4')).toEqual({
+      minMajor: 25,
+      recommendedMajor: 25,
     });
     expect(getRequiredJavaForMc(undefined)).toEqual({
       minMajor: 17,

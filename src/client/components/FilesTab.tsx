@@ -14,6 +14,20 @@ interface FileEntry {
   mtime: string;
 }
 
+const BINARY_EXTENSIONS = new Set([
+  '.jar', '.zip', '.gz', '.tgz', '.tar', '.7z', '.rar',
+  '.png', '.jpg', '.jpeg', '.gif', '.webp', '.ico', '.bmp',
+  '.dat', '.dat_old', '.mca', '.mcr', '.nbt',
+  '.db', '.sqlite', '.sqlite3', '.exe', '.dll', '.so', '.dylib',
+  '.ogg', '.mp3', '.wav', '.class', '.pdf',
+]);
+
+function isBinaryEntryName(name: string): boolean {
+  const lower = name.toLowerCase();
+  const dot = lower.lastIndexOf('.');
+  return dot > 0 && BINARY_EXTENSIONS.has(lower.slice(dot));
+}
+
 export function FilesTab({
   serverName,
   onConfirm,
@@ -27,6 +41,8 @@ export function FilesTab({
   const [items, setItems] = useState<FileEntry[]>([]);
   const [search, setSearch] = useState('');
   const [loading, setLoading] = useState(false);
+  const [selectedNames, setSelectedNames] = useState<Set<string>>(new Set());
+  const [bulkDeleting, setBulkDeleting] = useState(false);
 
   const [dragOver, setDragOver] = useState(false);
   const [uploadState, setUploadState] = useState<{
@@ -56,6 +72,7 @@ export function FilesTab({
       );
       setItems(res.items || []);
       setSubPath(res.currentPath || '');
+      setSelectedNames(new Set());
     } catch (err) {
       onToast('error', (err as Error).message);
     } finally {
@@ -194,6 +211,83 @@ export function FilesTab({
     }
   };
 
+  const handleCreateFile = async () => {
+    const res = await onConfirm({
+      title: 'สร้างไฟล์ใหม่',
+      description: `สร้างไฟล์ข้อความใหม่ใน: /${subPath}`,
+      confirmLabel: 'สร้างและเปิดแก้ไข',
+      variant: 'primary',
+      inputPrompt: {
+        label: 'ชื่อไฟล์ (เช่น bukkit.yml หรือ notes.txt)',
+        placeholder: 'เช่น bukkit.yml',
+        required: true,
+      },
+    });
+    if (!res.confirmed || !res.value) return;
+    try {
+      const created = await apiPost<{ fileName: string; relativePath: string }>(
+        '/api/files/create',
+        {
+          serverName,
+          subPath,
+          fileName: res.value.trim(),
+          content: '',
+        },
+      );
+      onToast('success', `สร้างไฟล์ "${created.fileName}" แล้ว`);
+      await loadFiles(subPath);
+      await openEditor(created.fileName);
+    } catch (err) {
+      onToast('error', (err as Error).message);
+    }
+  };
+
+  const toggleSelect = (name: string) => {
+    setSelectedNames((prev) => {
+      const next = new Set(prev);
+      if (next.has(name)) next.delete(name);
+      else next.add(name);
+      return next;
+    });
+  };
+
+  const toggleSelectAll = () => {
+    if (selectedNames.size === filteredItems.length && filteredItems.length > 0) {
+      setSelectedNames(new Set());
+    } else {
+      setSelectedNames(new Set(filteredItems.map((i) => i.name)));
+    }
+  };
+
+  const handleBulkDelete = async () => {
+    const names = [...selectedNames];
+    if (names.length === 0 || bulkDeleting) return;
+    const preview = names.slice(0, 5).join(', ');
+    const more = names.length > 5 ? ` และอีก ${names.length - 5} รายการ` : '';
+    const res = await onConfirm({
+      title: `ลบที่เลือก (${names.length} รายการ)`,
+      description: `ยืนยันการลบถาวร: ${preview}${more} (หากมีโฟลเดอร์จะลบข้อมูลข้างในทั้งหมด)`,
+      confirmLabel: `ลบถาวร (${names.length})`,
+      variant: 'danger',
+    });
+    if (!res.confirmed) return;
+    setBulkDeleting(true);
+    try {
+      const paths = names.map((n) => joinRel(n));
+      const result = await apiPost<{ deletedCount: number }>(
+        '/api/files/bulk-delete',
+        { serverName, paths },
+      );
+      onToast('success', `ลบเรียบร้อยแล้ว ${result.deletedCount} รายการ`);
+      setSelectedNames(new Set());
+      await loadFiles(subPath);
+    } catch (err) {
+      onToast('error', (err as Error).message);
+    } finally {
+      setBulkDeleting(false);
+    }
+  };
+
   const handleRename = async (name: string) => {
     const res = await onConfirm({
       title: 'เปลี่ยนชื่อไฟล์/โฟลเดอร์',
@@ -290,6 +384,28 @@ export function FilesTab({
           </div>
 
           <div className="flex flex-wrap items-center gap-2">
+            {selectedNames.size > 0 ? (
+              <TactileButton
+                type="button"
+                className="btn btn-sm btn-danger"
+                pending={bulkDeleting}
+                pendingText="กำลังลบ..."
+                onClick={() => void handleBulkDelete()}
+              >
+                <Icons.Trash size={14} />
+                <span>ลบที่เลือก ({selectedNames.size})</span>
+              </TactileButton>
+            ) : null}
+
+            <TactileButton
+              type="button"
+              className="btn btn-sm btn-secondary"
+              onClick={() => void handleCreateFile()}
+            >
+              <Icons.File size={14} />
+              <span>ไฟล์ใหม่</span>
+            </TactileButton>
+
             <TactileButton
               type="button"
               className="btn btn-sm btn-secondary"
@@ -384,6 +500,18 @@ export function FilesTab({
           <table className="data-table">
             <thead>
               <tr>
+                <th className="w-8">
+                  <input
+                    type="checkbox"
+                    aria-label="เลือกทั้งหมด"
+                    checked={
+                      filteredItems.length > 0 &&
+                      selectedNames.size === filteredItems.length
+                    }
+                    onChange={toggleSelectAll}
+                    className="rounded border-[var(--border-default)] accent-blue-500 cursor-pointer"
+                  />
+                </th>
                 <th>ชื่อ</th>
                 <th>ขนาด</th>
                 <th className="text-right">จัดการ</th>
@@ -393,23 +521,46 @@ export function FilesTab({
               {filteredItems.map((entry) => {
                 const rel = joinRel(entry.name);
                 const isZip = !entry.isDir && /\.zip$/i.test(entry.name);
+                const isBinary = !entry.isDir && isBinaryEntryName(entry.name);
+                const isChecked = selectedNames.has(entry.name);
                 return (
                   <tr key={entry.name}>
+                    <td className="w-8">
+                      <input
+                        type="checkbox"
+                        aria-label={`เลือก ${entry.name}`}
+                        checked={isChecked}
+                        onChange={() => toggleSelect(entry.name)}
+                        className="rounded border-[var(--border-default)] accent-blue-500 cursor-pointer"
+                      />
+                    </td>
                     <td className="max-w-[260px]">
-                      <button
-                        type="button"
-                        onClick={() =>
-                          entry.isDir ? loadFiles(rel) : openEditor(entry.name)
-                        }
-                        className="flex items-center gap-2.5 min-w-0 w-full text-left cursor-pointer bg-transparent border-0 text-[var(--text-primary)] p-0 hover:text-[var(--accent-light)]"
-                      >
-                        <span className={entry.isDir ? 'text-amber-400 shrink-0' : 'text-[var(--text-secondary)] shrink-0'}>
-                          {entry.isDir ? <Icons.Folder size={16} /> : <Icons.File size={16} />}
-                        </span>
-                        <span className="text-sm font-medium truncate">
-                          {entry.name}
-                        </span>
-                      </button>
+                      {entry.isDir || !isBinary ? (
+                        <button
+                          type="button"
+                          onClick={() =>
+                            entry.isDir ? loadFiles(rel) : openEditor(entry.name)
+                          }
+                          className="flex items-center gap-2.5 min-w-0 w-full text-left cursor-pointer bg-transparent border-0 text-[var(--text-primary)] p-0 hover:text-[var(--accent-light)]"
+                        >
+                          <span className={entry.isDir ? 'text-amber-400 shrink-0' : 'text-[var(--text-secondary)] shrink-0'}>
+                            {entry.isDir ? <Icons.Folder size={16} /> : <Icons.File size={16} />}
+                          </span>
+                          <span className="text-sm font-medium truncate">
+                            {entry.name}
+                          </span>
+                        </button>
+                      ) : (
+                        <div className="flex items-center gap-2.5 min-w-0 text-[var(--text-secondary)]">
+                          <Icons.File size={16} className="shrink-0 opacity-70" />
+                          <span className="text-sm font-medium truncate text-[var(--text-primary)]">
+                            {entry.name}
+                          </span>
+                          <span className="text-[10px] px-1.5 py-0.5 rounded border border-[var(--border-default)] bg-[var(--bg-elevated)] text-slate-400 shrink-0">
+                            Binary
+                          </span>
+                        </div>
+                      )}
                     </td>
 
                     <td className="tabular-nums whitespace-nowrap text-[var(--text-secondary)]">
@@ -420,13 +571,15 @@ export function FilesTab({
                       <div className="inline-flex flex-wrap justify-end items-center gap-1">
                         {!entry.isDir ? (
                           <>
-                            <TactileButton
-                              type="button"
-                              className="btn btn-xs btn-secondary"
-                              onClick={() => openEditor(entry.name)}
-                            >
-                              แก้ไข/ดู
-                            </TactileButton>
+                            {!isBinary ? (
+                              <TactileButton
+                                type="button"
+                                className="btn btn-xs btn-secondary"
+                                onClick={() => openEditor(entry.name)}
+                              >
+                                แก้ไข/ดู
+                              </TactileButton>
+                            ) : null}
                             <a
                               href={buildApiUrl(
                                 `/api/download?serverName=${encodeURIComponent(

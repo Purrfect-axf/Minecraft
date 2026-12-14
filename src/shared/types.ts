@@ -53,6 +53,15 @@ export interface ServerSummary {
   tps: number | null;
   uptime: string;
   autoRestartCount: number;
+  autoStart?: boolean;
+}
+
+export interface BannedPlayerEntry {
+  name: string;
+  uuid: string | null;
+  reason: string | null;
+  created: string | null;
+  expires: string | null;
 }
 
 export interface PlayerEntry {
@@ -760,6 +769,7 @@ export interface PublicJoinInfo {
   playersOnline: number;
   playersMax: number;
   motd: string;
+  motdFormatted?: string;
   connectAddress: string;
   radminAddress: string | null;
   lanAddress: string;

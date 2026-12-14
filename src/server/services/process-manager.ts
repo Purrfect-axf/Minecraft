@@ -296,10 +296,17 @@ export class ProcessManager {
     args: string[];
     isDirectJava: boolean;
   }> {
-    const batPath = path.join(targetFolder, 'run.bat');
+    const runBatPath = path.join(targetFolder, 'run.bat');
+    const startBatPath = path.join(targetFolder, 'start.bat');
+    const batFileName = fs.existsSync(runBatPath)
+      ? 'run.bat'
+      : fs.existsSync(startBatPath)
+        ? 'start.bat'
+        : null;
+    const batPath = batFileName ? path.join(targetFolder, batFileName) : null;
     const jvmArgsPath = path.join(targetFolder, 'user_jvm_args.txt');
 
-    if (fs.existsSync(batPath)) {
+    if (batPath && batFileName) {
       const batContent = await fsp.readFile(batPath, 'utf8');
       const lines = batContent.split(/\r?\n/).map((l) => l.trim());
       for (const line of lines) {
@@ -341,11 +348,11 @@ export class ProcessManager {
       if (process.platform === 'win32') {
         return {
           command: 'cmd.exe',
-          args: ['/d', '/s', '/c', 'run.bat'],
+          args: ['/d', '/s', '/c', batFileName],
           isDirectJava: false,
         };
       }
-      throw new Error('ไม่สามารถรัน run.bat บนระบบปฏิบัติการนี้ได้');
+      throw new Error(`ไม่สามารถรัน ${batFileName} บนระบบปฏิบัติการนี้ได้`);
     }
 
     if (fs.existsSync(path.join(targetFolder, 'server.jar'))) {
@@ -357,7 +364,7 @@ export class ProcessManager {
       return { command: 'java', args, isDirectJava: true };
     }
 
-    throw new Error('ไม่พบไฟล์ run.bat หรือ server.jar');
+    throw new Error('ไม่พบไฟล์ run.bat, start.bat หรือ server.jar');
   }
 
   private async findServerRootPidsDirect(serverName: string): Promise<number[]> {

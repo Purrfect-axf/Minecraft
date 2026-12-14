@@ -7,7 +7,7 @@ import type { JvmPreset } from '../../shared/types.ts';
 export interface JvmConfigState {
   preset: JvmPreset;
   ramGb: number;
-  targetFile: 'user_jvm_args.txt' | 'run.bat';
+  targetFile: 'user_jvm_args.txt' | 'run.bat' | 'start.bat';
   flags: string[];
   hostTotalRamGb: number;
   safeMaxRamGb: number;
@@ -114,12 +114,18 @@ export async function readJvmConfig(
 ): Promise<JvmConfigState> {
   const { hostTotalRamGb, safeMaxRamGb } = getHostRamBounds(totalRamBytes);
   const jvmArgsPath = path.join(targetFolder, 'user_jvm_args.txt');
-  const batPath = path.join(targetFolder, 'run.bat');
+  const runBatPath = path.join(targetFolder, 'run.bat');
+  const startBatPath = path.join(targetFolder, 'start.bat');
 
   const usesJvmArgsFile = fs.existsSync(jvmArgsPath);
-  const targetFile: 'user_jvm_args.txt' | 'run.bat' = usesJvmArgsFile
+  const batFile: 'run.bat' | 'start.bat' =
+    !fs.existsSync(runBatPath) && fs.existsSync(startBatPath)
+      ? 'start.bat'
+      : 'run.bat';
+  const batPath = path.join(targetFolder, batFile);
+  const targetFile: 'user_jvm_args.txt' | 'run.bat' | 'start.bat' = usesJvmArgsFile
     ? 'user_jvm_args.txt'
-    : 'run.bat';
+    : batFile;
 
   let rawText = '';
   if (usesJvmArgsFile) {
@@ -167,7 +173,13 @@ export async function applyJvmConfig(
   const safeRam = Math.round(ramGb);
   const flags = buildJvmFlags({ preset, ramGb: safeRam });
   const jvmArgsPath = path.join(targetFolder, 'user_jvm_args.txt');
-  const batPath = path.join(targetFolder, 'run.bat');
+  const runBatPath = path.join(targetFolder, 'run.bat');
+  const startBatPath = path.join(targetFolder, 'start.bat');
+  const batFile: 'run.bat' | 'start.bat' =
+    !fs.existsSync(runBatPath) && fs.existsSync(startBatPath)
+      ? 'start.bat'
+      : 'run.bat';
+  const batPath = path.join(targetFolder, batFile);
 
   let batUsesJvmArgs = false;
   let existingJar = 'server.jar';
@@ -182,10 +194,10 @@ export async function applyJvmConfig(
     }
   }
 
-  const targetFile: 'user_jvm_args.txt' | 'run.bat' =
+  const targetFile: 'user_jvm_args.txt' | 'run.bat' | 'start.bat' =
     fs.existsSync(jvmArgsPath) || batUsesJvmArgs
       ? 'user_jvm_args.txt'
-      : 'run.bat';
+      : batFile;
   const targetPath = path.join(targetFolder, targetFile);
   const backupPath = `${targetPath}.bak`;
 

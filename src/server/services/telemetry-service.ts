@@ -81,6 +81,7 @@ export class TelemetryService {
   private lastRconAt = 0;
   private cachedServerMetrics = new Map<string, TelemetryServerMetrics>();
   private stoppedEpoch = new Map<string, number>();
+  private autoStartOverrides = new Map<string, boolean>();
   private cachedSummaries: ServerSummary[] = [];
 
   private samplerTimer: ReturnType<typeof setInterval> | null = null;
@@ -225,6 +226,9 @@ export class TelemetryService {
       return {
         ...s,
         publicAddress: resolvedPublic,
+        autoStart: this.autoStartOverrides.has(s.name)
+          ? this.autoStartOverrides.get(s.name)!
+          : Boolean(s.autoStart),
       };
     });
   }
@@ -232,6 +236,20 @@ export class TelemetryService {
   refreshCachedNetworkState(): void {
     if (this.cachedSummaries.length > 0) {
       this.cachedSummaries = this.applyNetworkState(this.cachedSummaries);
+      this.wsHub?.broadcastAll({
+        type: 'servers:status',
+        servers: this.cachedSummaries,
+      });
+    }
+    void this.collectSample().catch(() => {});
+  }
+
+  setServerAutoStartCached(serverName: string, autoStart: boolean): void {
+    this.autoStartOverrides.set(serverName, Boolean(autoStart));
+    if (this.cachedSummaries.length > 0) {
+      this.cachedSummaries = this.cachedSummaries.map((s) =>
+        s.name === serverName ? { ...s, autoStart: Boolean(autoStart) } : s,
+      );
       this.wsHub?.broadcastAll({
         type: 'servers:status',
         servers: this.cachedSummaries,
@@ -310,7 +328,7 @@ export class TelemetryService {
             const propMaxPlayers =
               Number.parseInt(props['max-players'] || '', 10) || 20;
 
-            let meta: { loader?: string; gameVersion?: string } | null = null;
+            let meta: { loader?: string; gameVersion?: string; autoStart?: boolean } | null = null;
             try {
               const rawMeta = await fsp.readFile(
                 path.join(targetDir, '.panel-meta.json'),
@@ -319,9 +337,31 @@ export class TelemetryService {
               meta = JSON.parse(rawMeta.replace(/^\uFEFF/, '')) as {
                 loader?: string;
                 gameVersion?: string;
+                autoStart?: boolean;
               };
             } catch {
               meta = null;
+            }
+
+            let detectedLoader = meta?.loader || null;
+            if (!detectedLoader) {
+              try {
+                const dirFiles = await fsp.readdir(targetDir);
+                const lowerFiles = dirFiles.map((f) => f.toLowerCase());
+                if (lowerFiles.some((f) => f.startsWith('fabric') && f.endsWith('.jar'))) {
+                  detectedLoader = 'fabric';
+                } else if (lowerFiles.some((f) => f.includes('neoforge') && f.endsWith('.jar'))) {
+                  detectedLoader = 'neoforge';
+                } else if (lowerFiles.some((f) => f.includes('forge') && f.endsWith('.jar'))) {
+                  detectedLoader = 'forge';
+                } else if (lowerFiles.some((f) => f.startsWith('purpur') && f.endsWith('.jar'))) {
+                  detectedLoader = 'purpur';
+                } else if (lowerFiles.some((f) => f.startsWith('paper') && f.endsWith('.jar'))) {
+                  detectedLoader = 'paper';
+                }
+              } catch {
+                // Ignore heuristic scan failure
+              }
             }
 
             const prevMetrics = this.cachedServerMetrics.get(name);
@@ -404,7 +444,7 @@ export class TelemetryService {
             rawSummaries.push({
               name,
               state,
-              loader: meta?.loader || null,
+              loader: detectedLoader,
               gameVersion: meta?.gameVersion || null,
               port,
               ipPort: `${ip}:${port}`,
@@ -413,6 +453,7 @@ export class TelemetryService {
               tps,
               uptime,
               autoRestartCount: this.processManager.getAutoRestartCount(name),
+              autoStart: Boolean(meta?.autoStart),
             });
           }),
         );

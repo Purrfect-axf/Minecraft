@@ -48,7 +48,8 @@ export function shouldProxyApiPath(url: string): boolean {
     if (pathname === '/api/pair' || pathname.startsWith('/api/pair/')) return false;
     if (
       pathname === '/api/system/settings' ||
-      pathname === '/api/system/password'
+      pathname === '/api/system/password' ||
+      pathname === '/api/system/integrations/test'
     ) {
       return false;
     }
@@ -62,7 +63,8 @@ export function shouldProxyApiPath(url: string): boolean {
       !url.startsWith('/api/nodes') &&
       !url.startsWith('/api/pair') &&
       !url.startsWith('/api/system/settings') &&
-      !url.startsWith('/api/system/password')
+      !url.startsWith('/api/system/password') &&
+      !url.startsWith('/api/system/integrations/test')
     );
   }
 }

@@ -83,6 +83,7 @@ export interface CreateServerPayload {
   modpackUrl?: string;
   modpackLocalZipPath?: string;
   loaderVersion?: string;
+  onlineMode?: boolean;
 }
 
 export class ServerInstaller {
@@ -449,6 +450,7 @@ export class ServerInstaller {
       modpackUrl,
       modpackLocalZipPath,
       loaderVersion,
+      onlineMode = false,
     } = payload || {};
 
     this.serverPaths.assertServerName(String(name));
@@ -525,6 +527,7 @@ export class ServerInstaller {
         rconPassword,
         motd: String(name),
         serverIp: this.publicHost || '',
+        onlineMode: Boolean(onlineMode),
       });
 
       if (jarFileName) {

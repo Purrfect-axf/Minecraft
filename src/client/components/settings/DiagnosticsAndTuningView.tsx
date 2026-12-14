@@ -424,7 +424,7 @@ export function DiagnosticsAndTuningView({
                                 onClick={onJumpToGeneral}
                                 className="text-[11px] text-blue-300 hover:underline"
                               >
-                                → ไปปรับในแท็บ ตั้งค่าหลัก &amp; JVM
+                                → ไปปรับในแท็บ ทั่วไป &amp; เกมเพลย์
                               </button>
                             ) : null}
                           </div>

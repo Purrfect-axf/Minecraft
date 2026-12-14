@@ -640,7 +640,7 @@ export class DiagnosticsService {
         'critical',
         'หน่วยความจำไม่เพียงพอ (Out of Memory)',
         `พบข้อผิดพลาด OutOfMemoryError (${(oomMatch[1] || 'Java heap space').trim()})`,
-        'แนะนำให้เพิ่ม RAM ในแท็บย่อย "ตั้งค่าหลัก & JVM" หรือเปลี่ยนเป็น Aikar\'s / Modded Flags',
+        'แนะนำให้เพิ่ม RAM ในแท็บย่อย "ทั่วไป & เกมเพลย์" หรือเปลี่ยนเป็น Aikar\'s / Modded Flags',
         oomMatch[0],
       );
     }
@@ -1039,7 +1039,7 @@ export class DiagnosticsService {
         key: 'JVM Flags',
         currentValue: 'standard',
         recommendedValue: "Aikar's Flags",
-        reasonTh: "ยังไม่ได้ใช้ Aikar's Flags เพื่อลดอาการค้างจาก Garbage Collection (ปรับได้ในแท็บตั้งค่าหลัก & JVM)",
+        reasonTh: "ยังไม่ได้ใช้ Aikar's Flags เพื่อลดอาการค้างจาก Garbage Collection (ปรับได้ในแท็บทั่วไป & เกมเพลย์)",
         autoFixable: false,
       });
     }

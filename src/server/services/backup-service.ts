@@ -4,7 +4,7 @@ import fsp from 'node:fs/promises';
 import path from 'node:path';
 import { ZipArchive } from 'archiver';
 import type { JobProgress } from '../../shared/types.ts';
-import { fsOpWithRetry } from '../lib/fs-utils.ts';
+import { fsOpWithRetry, safeUnzip } from '../lib/fs-utils.ts';
 import { readPropertiesFile } from '../lib/properties.ts';
 import type { ServerPaths } from '../lib/server-paths.ts';
 import type { RconService } from './rcon-service.ts';
@@ -260,6 +260,179 @@ export class BackupService {
       throw new Error('ไม่พบไฟล์');
     }
     await fsOpWithRetry(() => fsp.unlink(backupFile));
+  }
+
+  async restoreBackup(
+    serverName: string,
+    fileName: string,
+    options: { isServerRunning?: () => boolean } = {},
+  ): Promise<{
+    restoredWorlds: string[];
+    safetyBackupFile: string | null;
+    message: string;
+  }> {
+    this.serverPaths.assertServerName(serverName);
+    const safeName = this.serverPaths.assertSafeEntryName(fileName);
+    if (!safeName.toLowerCase().endsWith('.zip')) {
+      throw new Error('รองรับการกู้คืนเฉพาะไฟล์ .zip เท่านั้น');
+    }
+    if (options.isServerRunning?.()) {
+      throw new BackupConflictError('กรุณาปิดเซิร์ฟเวอร์ก่อนกู้คืน Backup');
+    }
+    if (this.activeBackups.has(serverName)) {
+      throw new BackupConflictError(
+        'เซิร์ฟเวอร์นี้กำลังทำการ Backup หรือกู้คืนอยู่ กรุณารอให้เสร็จก่อน',
+      );
+    }
+
+    const backupDir = this.serverPaths.resolveServerFile(serverName, 'backups');
+    const backupFile = this.serverPaths.resolveWithin(backupDir, safeName);
+    if (!fs.existsSync(backupFile)) {
+      throw new Error('ไม่พบไฟล์ Backup ที่เลือก');
+    }
+
+    this.activeBackups.add(serverName);
+    const serverDir = this.serverPaths.resolveServer(serverName);
+    const stagingDir = path.join(
+      serverDir,
+      `.restore-staging-${crypto.randomUUID().slice(0, 8)}`,
+    );
+
+    try {
+      const { levelName, directories } =
+        await this.resolveWorldDirectories(serverName);
+
+      // 1. Extract zip safely into staging directory (Zip Slip protected)
+      await fsp.mkdir(stagingDir, { recursive: true });
+      await safeUnzip(backupFile, stagingDir, {
+        serverPaths: this.serverPaths,
+        maxFiles: 50_000,
+        maxTotalBytes: 10 * 1024 * 1024 * 1024,
+      });
+
+      const stagedEntries = await fsp.readdir(stagingDir, {
+        withFileTypes: true,
+      });
+      const stagedDirs = stagedEntries
+        .filter(
+          (e) =>
+            e.isDirectory() &&
+            !e.name.startsWith('.') &&
+            e.name !== '__MACOSX',
+        )
+        .map((e) => e.name);
+      const hasFlatLevelDat = stagedEntries.some(
+        (e) => e.isFile() && e.name === 'level.dat',
+      );
+
+      const restorePlan: Array<{ targetName: string; srcPath: string }> = [];
+      if (hasFlatLevelDat && stagedDirs.length === 0) {
+        restorePlan.push({ targetName: levelName, srcPath: stagingDir });
+      } else if (stagedDirs.length > 0) {
+        for (const dirName of stagedDirs) {
+          const safeDir = this.serverPaths.assertSafeEntryName(dirName);
+          restorePlan.push({
+            targetName: safeDir,
+            srcPath: path.join(stagingDir, dirName),
+          });
+        }
+      } else {
+        throw new Error('ไม่พบโฟลเดอร์โลกในไฟล์ Backup นี้');
+      }
+
+      // 2. Create automatic safety backup of existing worlds before replacing
+      const existingWorlds: Array<{ name: string; fullPath: string }> = [];
+      const worldsToBackup = new Set<string>([
+        ...directories,
+        ...restorePlan.map((p) => p.targetName),
+      ]);
+      for (const dirName of worldsToBackup) {
+        const candidate = this.serverPaths.resolveServerFile(serverName, dirName);
+        if (fs.existsSync(candidate) && fs.statSync(candidate).isDirectory()) {
+          existingWorlds.push({ name: dirName, fullPath: candidate });
+        }
+      }
+
+      let safetyBackupFile: string | null = null;
+      if (existingWorlds.length > 0) {
+        await fsp.mkdir(backupDir, { recursive: true });
+        const ts = new Date().toISOString().replace(/[:.]/g, '-').split('T');
+        const safetyName = `pre-restore_${ts[0]}_${ts[1]}.zip`;
+        const safetyPath = this.serverPaths.resolveWithin(backupDir, safetyName);
+        await new Promise<void>((resolve, reject) => {
+          const output = fs.createWriteStream(safetyPath);
+          const archive = new ZipArchive({ zlib: { level: 6 } });
+          let settled = false;
+          const fail = (err: Error) => {
+            if (settled) return;
+            settled = true;
+            reject(err);
+          };
+          output.on('close', () => {
+            if (settled) return;
+            settled = true;
+            resolve();
+          });
+          output.on('error', fail);
+          archive.on('error', fail);
+          archive.pipe(output);
+          for (const world of existingWorlds) {
+            archive.directory(world.fullPath, world.name, (entryData) =>
+              path.basename(entryData.name || '') === 'session.lock'
+                ? false
+                : entryData,
+            );
+          }
+          archive.finalize().catch(fail);
+        });
+        safetyBackupFile = safetyName;
+      }
+
+      // 3. Replace target world directories
+      const restoredWorlds: string[] = [];
+      for (const item of restorePlan) {
+        const destPath = this.serverPaths.resolveServerFile(
+          serverName,
+          item.targetName,
+        );
+        if (fs.existsSync(destPath)) {
+          await fsOpWithRetry(() =>
+            fsp.rm(destPath, { recursive: true, force: true }),
+          );
+        }
+        if (item.srcPath === stagingDir) {
+          await fsp.mkdir(destPath, { recursive: true });
+          const flatItems = await fsp.readdir(stagingDir);
+          for (const entry of flatItems) {
+            await fsOpWithRetry(() =>
+              fsp.rename(path.join(stagingDir, entry), path.join(destPath, entry)),
+            );
+          }
+        } else {
+          try {
+            await fsOpWithRetry(() => fsp.rename(item.srcPath, destPath));
+          } catch (err) {
+            if ((err as { code?: string } | null)?.code === 'EXDEV') {
+              await fsp.cp(item.srcPath, destPath, { recursive: true });
+            } else {
+              throw err;
+            }
+          }
+        }
+        restoredWorlds.push(item.targetName);
+      }
+
+      return {
+        restoredWorlds,
+        safetyBackupFile,
+        message: safetyBackupFile
+          ? `กู้คืน "${safeName}" สำเร็จ (${restoredWorlds.join(', ')}) และสำรองโลกเดิมไว้ที่ ${safetyBackupFile}`
+          : `กู้คืน "${safeName}" สำเร็จ (${restoredWorlds.join(', ')})`,
+      };
+    } finally {
+      await fsp.rm(stagingDir, { recursive: true, force: true }).catch(() => {});
+      this.activeBackups.delete(serverName);
+    }
   }
 
   async pruneOldBackups(

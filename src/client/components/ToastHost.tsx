@@ -12,9 +12,11 @@ export interface ToastItem {
 export function ToastHost({
   toasts,
   onDismiss,
+  onClearAll,
 }: {
   toasts: ToastItem[];
   onDismiss: (id: string) => void;
+  onClearAll?: () => void;
 }) {
   if (toasts.length === 0) return null;
 
@@ -30,6 +32,17 @@ export function ToastHost({
       className="fixed bottom-4 right-4 z-[80] flex flex-col gap-2 max-w-sm w-[calc(100vw-2rem)] pointer-events-none"
       aria-live="polite"
     >
+      {toasts.length >= 2 && onClearAll ? (
+        <div className="flex justify-end pointer-events-auto">
+          <button
+            type="button"
+            onClick={onClearAll}
+            className="text-[11px] px-2 py-0.5 rounded border border-[var(--border-default)] bg-[var(--bg-elevated)] text-slate-300 hover:text-white cursor-pointer"
+          >
+            ปิดทั้งหมด ({toasts.length})
+          </button>
+        </div>
+      ) : null}
       {toasts.map((t) => {
         const style = accentMap[t.kind] || accentMap.info;
         return (

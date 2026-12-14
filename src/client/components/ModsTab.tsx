@@ -46,6 +46,7 @@ export function ModsTab({
   existingServerNames = [],
   canManageServers = true,
   onServerCreated,
+  onOpenIntegrations,
   onConfirm,
   onToast,
 }: {
@@ -56,6 +57,7 @@ export function ModsTab({
   existingServerNames?: string[];
   canManageServers?: boolean;
   onServerCreated?: (newServerName: string) => void;
+  onOpenIntegrations?: () => void;
   onConfirm: (req: ConfirmDialogRequest) => Promise<ConfirmDialogResult>;
   onToast: (kind: 'success' | 'error' | 'warning' | 'info', msg: string) => void;
 }) {
@@ -299,6 +301,7 @@ export function ModsTab({
           onServerCreated={(newName) => {
             onServerCreated?.(newName);
           }}
+          onOpenIntegrations={onOpenIntegrations}
           onConfirm={onConfirm}
           onToast={onToast}
         />

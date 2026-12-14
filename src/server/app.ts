@@ -615,6 +615,7 @@ export function createDashboardRuntime(
     createBackupsRoutes({
       backupService,
       fileService,
+      processManager,
       db,
     }),
   );
@@ -707,6 +708,7 @@ export function createDashboardRuntime(
     '/api',
     createJavaRoutes({
       javaRuntimeService,
+      processManager,
       db,
     }),
   );

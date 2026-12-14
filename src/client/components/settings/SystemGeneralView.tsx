@@ -243,10 +243,14 @@ export function SystemGeneralView({
         <form onSubmit={(e) => void handleSaveGeneral(e)} className="space-y-4">
           <div className="grid grid-cols-1 md:grid-cols-2 gap-3 text-xs">
             <div>
-              <label className="block text-slate-300 font-medium mb-1">
+              <label
+                htmlFor="sys-node-name"
+                className="block text-slate-300 font-medium mb-1"
+              >
                 ชื่อเครื่อง
               </label>
               <input
+                id="sys-node-name"
                 type="text"
                 required
                 maxLength={60}
@@ -258,10 +262,14 @@ export function SystemGeneralView({
             </div>
 
             <div>
-              <label className="block text-slate-300 font-medium mb-1">
+              <label
+                htmlFor="sys-max-upload"
+                className="block text-slate-300 font-medium mb-1"
+              >
                 อัปโหลดสูงสุด (MB)
               </label>
               <input
+                id="sys-max-upload"
                 type="number"
                 required
                 min={10}
@@ -274,11 +282,15 @@ export function SystemGeneralView({
           </div>
 
           <div className="text-xs">
-            <label className="block text-slate-300 font-medium mb-1">
+            <label
+              htmlFor="sys-servers-path"
+              className="block text-slate-300 font-medium mb-1"
+            >
               โฟลเดอร์เซิร์ฟเวอร์
             </label>
             <div className="flex items-center gap-2">
               <input
+                id="sys-servers-path"
                 type="text"
                 required
                 value={serversPath}

@@ -182,15 +182,18 @@ function DashboardApp() {
   const pushToast = useCallback((kind: ToastKind, message: string) => {
     const id = `${Date.now()}_${Math.random().toString(36).slice(2, 7)}`;
     setToasts((prev) => [...prev.slice(-4), { id, kind, message }]);
-    if (kind !== 'error') {
-      setTimeout(() => {
-        setToasts((prev) => prev.filter((t) => t.id !== id));
-      }, 4000);
-    }
+    const durationMs = kind === 'error' ? 8500 : 4000;
+    setTimeout(() => {
+      setToasts((prev) => prev.filter((t) => t.id !== id));
+    }, durationMs);
   }, []);
 
   const dismissToast = useCallback((id: string) => {
     setToasts((prev) => prev.filter((t) => t.id !== id));
+  }, []);
+
+  const clearAllToasts = useCallback(() => {
+    setToasts([]);
   }, []);
 
   const confirmDialog = useCallback(
@@ -823,7 +826,11 @@ function DashboardApp() {
           }}
           onToast={pushToast}
         />
-        <ToastHost toasts={toasts} onDismiss={dismissToast} />
+        <ToastHost
+        toasts={toasts}
+        onDismiss={dismissToast}
+        onClearAll={clearAllToasts}
+      />
       </div>
     );
   }
@@ -832,7 +839,11 @@ function DashboardApp() {
     return (
       <div className="min-h-screen bg-[var(--bg-canvas)]">
         <AuthModal open={true} reason={authReason} onSuccess={handleAuthSuccess} />
-        <ToastHost toasts={toasts} onDismiss={dismissToast} />
+        <ToastHost
+        toasts={toasts}
+        onDismiss={dismissToast}
+        onClearAll={clearAllToasts}
+      />
       </div>
     );
   }
@@ -1029,7 +1040,11 @@ function DashboardApp() {
             ) : activeTab === 'players' ? (
               <PlayersTab
                 serverName={activeServer}
-                ipPort={activeSummary?.ipPort || '127.0.0.1:25565'}
+                ipPort={
+                  activeSummary?.publicAddress ||
+                  activeSummary?.ipPort ||
+                  '127.0.0.1:25565'
+                }
                 canModeratePlayers={permissions.canModeratePlayers}
                 onConfirm={confirmDialog}
                 onToast={pushToast}
@@ -1043,6 +1058,8 @@ function DashboardApp() {
             ) : activeTab === 'backups' ? (
               <BackupsTab
                 serverName={activeServer}
+                serverState={activeSummary?.state}
+                canManageServers={permissions.canManageServers}
                 activeJob={activeJob}
                 onConfirm={confirmDialog}
                 onToast={pushToast}
@@ -1057,9 +1074,16 @@ function DashboardApp() {
                 canManageServers={permissions.canManageServers}
                 onServerCreated={(newName) => {
                   setActiveServer(newName);
+                  setWorkspaceView('server');
+                  setActiveTab('overview');
                   window.localStorage.setItem('mc_v2_active_server', newName);
                   void loadSnapshot();
                 }}
+                onOpenIntegrations={
+                  currentUser?.role === 'owner'
+                    ? () => handleOpenSystemSubTab('integrations')
+                    : undefined
+                }
                 onConfirm={confirmDialog}
                 onToast={pushToast}
               />
@@ -1096,6 +1120,8 @@ function DashboardApp() {
         onClose={() => setWizardOpen(false)}
         onCreated={(newName) => {
           setActiveServer(newName);
+          setWorkspaceView('server');
+          setActiveTab('overview');
           window.localStorage.setItem('mc_v2_active_server', newName);
           void loadSnapshot();
         }}
@@ -1175,7 +1201,11 @@ function DashboardApp() {
         </div>
       ) : null}
 
-      <ToastHost toasts={toasts} onDismiss={dismissToast} />
+      <ToastHost
+        toasts={toasts}
+        onDismiss={dismissToast}
+        onClearAll={clearAllToasts}
+      />
     </>
   );
 }
