@@ -158,7 +158,26 @@ describe('Desktop Sidecar Mode (MC_APP_ROOT, MC_DESKTOP_MODE, /api/health)', () 
       version?: string;
       identifier?: string;
       app?: { windows?: Array<{ title?: string }> };
-      bundle?: { createUpdaterArtifacts?: boolean };
+      bundle?: {
+        createUpdaterArtifacts?: boolean;
+        publisher?: string;
+        homepage?: string;
+        license?: string;
+        licenseFile?: string;
+        windows?: {
+          nsis?: {
+            template?: string;
+            installerIcon?: string;
+            uninstallerIcon?: string;
+            headerImage?: string;
+            sidebarImage?: string;
+          };
+          wix?: {
+            bannerPath?: string;
+            dialogImagePath?: string;
+          };
+        };
+      };
       plugins?: {
         updater?: {
           pubkey?: string;
@@ -173,6 +192,34 @@ describe('Desktop Sidecar Mode (MC_APP_ROOT, MC_DESKTOP_MODE, /api/health)', () 
     expect(tauriConf.identifier).toBe('com.purrfect.voxelyth');
     expect(tauriConf.app?.windows?.[0]?.title).toBe('Voxelyth');
     expect(tauriConf.bundle?.createUpdaterArtifacts).toBe(true);
+    expect(tauriConf.bundle?.publisher).toBe('Purrfect-axf');
+    expect(tauriConf.bundle?.homepage).toBe('https://github.com/Purrfect-axf/Voxelyth');
+    expect(tauriConf.bundle?.license).toBe('MIT');
+    expect(tauriConf.bundle?.licenseFile).toBe('../LICENSE');
+    expect(tauriConf.bundle?.windows?.nsis?.template).toBe('nsis/installer.nsi');
+    expect(tauriConf.bundle?.windows?.nsis?.installerIcon).toBe('icons/icon.ico');
+    expect(tauriConf.bundle?.windows?.nsis?.uninstallerIcon).toBe('icons/icon.ico');
+    expect(tauriConf.bundle?.windows?.nsis?.headerImage).toBe('icons/nsis-header.bmp');
+    expect(tauriConf.bundle?.windows?.nsis?.sidebarImage).toBe('icons/nsis-sidebar.bmp');
+    expect(tauriConf.bundle?.windows?.wix?.bannerPath).toBe('icons/wix-banner.bmp');
+    expect(tauriConf.bundle?.windows?.wix?.dialogImagePath).toBe('icons/wix-dialog.bmp');
+    for (const relAsset of [
+      'nsis/installer.nsi',
+      'icons/icon.ico',
+      'icons/nsis-header.bmp',
+      'icons/nsis-sidebar.bmp',
+      'icons/wix-banner.bmp',
+      'icons/wix-dialog.bmp',
+    ]) {
+      expect(fs.existsSync(path.join(projectRoot, 'src-tauri', relAsset))).toBe(true);
+    }
+    const nsisTemplate = fs.readFileSync(
+      path.join(projectRoot, 'src-tauri', 'nsis', 'installer.nsi'),
+      'utf8',
+    );
+    expect(nsisTemplate).toContain('Page custom PageInstallOptions PageLeaveInstallOptions');
+    expect(nsisTemplate).not.toContain('MUI_FINISHPAGE_NOAUTOCLOSE');
+    expect(nsisTemplate).not.toContain('MUI_FINISHPAGE_SHOWREADME');
     expect(tauriConf.plugins?.updater?.pubkey).toBe(
       'dW50cnVzdGVkIGNvbW1lbnQ6IG1pbmlzaWduIHB1YmxpYyBrZXk6IDVCNEIzNzVBNzlFMkRDMDAKUldRQTNPSjVXamRMVzgvZDFUNkNmQ25wK2huLzY4YkxIc29MUkRxUW9CVDByU25GcUU3MkVzbkIK',
     );

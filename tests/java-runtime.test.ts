@@ -440,7 +440,8 @@ describe('Feature 3: Java Version Manager', () => {
     }) as unknown as typeof fetch;
 
     const mockProbe = async (p: string) => {
-      if (p.includes('java-8') || p.includes('jdk8') || p.includes('extracted')) {
+      const rel = path.relative(root, p).toLowerCase();
+      if (rel.includes('java-8') || rel.includes('jdk8') || rel.includes('extracted')) {
         return 'openjdk version "1.8.0_412"';
       }
       return 'openjdk version "17.0.12"';
