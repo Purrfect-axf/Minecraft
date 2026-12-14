@@ -61,6 +61,8 @@ jobs:
           $utf8NoBom = [System.Text.UTF8Encoding]::new($false)
           $nsisExeName = $null
           $nsisSigPath = $null
+          $primaryNsisPath = $null
+          $primaryNsisHash = $null
 
           foreach ($file in $nsisFiles) {
             $destName = $file.Name -replace '\s+', '-'
@@ -68,6 +70,11 @@ jobs:
             Copy-Item -Path $file.FullName -Destination $dest -Force
             $hash = (Get-FileHash -Algorithm SHA256 -Path $dest).Hash.ToLowerInvariant()
             [System.IO.File]::WriteAllText("$dest.sha256", "$hash  $destName`n", $utf8NoBom)
+
+            if (-not $primaryNsisPath -or $destName -like "*-setup.exe") {
+              $primaryNsisPath = $dest
+              $primaryNsisHash = $hash
+            }
 
             $sigSrc = "$($file.FullName).sig"
             if (Test-Path $sigSrc) {
@@ -78,6 +85,13 @@ jobs:
                 $nsisSigPath = $sigDest
               }
             }
+          }
+
+          if ($primaryNsisPath -and (Test-Path $primaryNsisPath)) {
+            $stableSetupName = "MC-Server-Cockpit-Setup.exe"
+            $stableSetupDest = Join-Path "release" $stableSetupName
+            Copy-Item -Path $primaryNsisPath -Destination $stableSetupDest -Force
+            [System.IO.File]::WriteAllText("$stableSetupDest.sha256", "$primaryNsisHash  $stableSetupName`n", $utf8NoBom)
           }
 
           foreach ($file in $msiFiles) {

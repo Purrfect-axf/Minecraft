@@ -185,5 +185,6 @@ describe('Desktop Sidecar Mode (MC_APP_ROOT, MC_DESKTOP_MODE, /api/health)', () 
     expect(releaseYml).toContain('latest.json');
     expect(releaseYml).toContain('release/*.sig');
     expect(releaseYml).toContain('windows-x86_64');
+    expect(releaseYml).toContain('MC-Server-Cockpit-Setup.exe');
   });
 });
