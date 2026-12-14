@@ -1,6 +1,6 @@
 {
   "name": "mc-dashboard-v2",
-  "version": "2.0.1",
+  "version": "2.1.0",
   "private": true,
   "type": "module",
   "scripts": {
@@ -8,7 +8,11 @@
     "dev:client": "vite",
     "build": "vite build",
     "build:exe": "bun run scripts/build-exe.ts",
+    "build:sidecar": "bun run scripts/build-exe.ts --sidecar",
     "start": "bun run src/server/index.ts",
+    "tauri": "tauri",
+    "tauri:dev": "tauri dev",
+    "tauri:build": "tauri build",
     "test": "bun test",
     "typecheck": "tsc --noEmit"
   },
@@ -23,6 +27,7 @@
   },
   "devDependencies": {
     "@tailwindcss/vite": "^4.1.0",
+    "@tauri-apps/cli": "^2.5.0",
     "@types/bun": "latest",
     "@types/react": "^19.2.0",
     "@types/react-dom": "^19.2.0",

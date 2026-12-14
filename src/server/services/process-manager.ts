@@ -1,4 +1,4 @@
-import { exec, spawn, type ChildProcess } from 'node:child_process';
+import { execFile, spawn, type ChildProcess } from 'node:child_process';
 import fs from 'node:fs';
 import fsp from 'node:fs/promises';
 import path from 'node:path';
@@ -12,7 +12,7 @@ import type { NotificationBus } from './notification-bus.ts';
 import type { RconService } from './rcon-service.ts';
 import type { WsHub } from './ws-hub.ts';
 
-const execAsync = util.promisify(exec);
+const execFileAsync = util.promisify(execFile);
 
 const MAX_BUFFER_LINES = 500;
 const MAX_AUTO_RESTART_ATTEMPTS = 3;
@@ -241,9 +241,17 @@ export class ProcessManager {
 
       const psCommand =
         "Get-CimInstance Win32_Process -Filter \"Name='cmd.exe' OR Name='java.exe' OR Name='javaw.exe'\" | Select-Object ProcessId,CommandLine | ConvertTo-Json -Compress";
-      const { stdout } = await execAsync(
-        `powershell -NoProfile -Command "${psCommand}"`,
-        { timeout: 6000 },
+      const { stdout } = await execFileAsync(
+        'powershell.exe',
+        [
+          '-NoProfile',
+          '-NonInteractive',
+          '-WindowStyle',
+          'Hidden',
+          '-Command',
+          psCommand,
+        ],
+        { timeout: 6000, windowsHide: true },
       );
 
       const trimmed = stdout.trim();
@@ -358,8 +366,17 @@ export class ProcessManager {
     const escapedFolder = targetFolder.replace(/'/g, "''");
     const psCommand = `Get-CimInstance Win32_Process -Filter "Name='cmd.exe' OR Name='java.exe' OR Name='javaw.exe'" | Where-Object { $_.CommandLine -like '*${escapedFolder}*' } | Select-Object -ExpandProperty ProcessId`;
     try {
-      const { stdout } = await execAsync(
-        `powershell -NoProfile -Command "${psCommand}"`,
+      const { stdout } = await execFileAsync(
+        'powershell.exe',
+        [
+          '-NoProfile',
+          '-NonInteractive',
+          '-WindowStyle',
+          'Hidden',
+          '-Command',
+          psCommand,
+        ],
+        { timeout: 6000, windowsHide: true },
       );
       return stdout
         .split(/\r?\n/)
@@ -378,7 +395,11 @@ export class ProcessManager {
     if (managed?.child?.pid) {
       try {
         if (process.platform === 'win32') {
-          await execAsync(`taskkill /PID ${managed.child.pid} /T /F`);
+          await execFileAsync(
+            'taskkill.exe',
+            ['/PID', String(managed.child.pid), '/T', '/F'],
+            { timeout: 6000, windowsHide: true },
+          );
         } else {
           process.kill(managed.child.pid, 'SIGKILL');
         }
@@ -392,7 +413,11 @@ export class ProcessManager {
     for (const pid of pids) {
       try {
         if (process.platform === 'win32') {
-          await execAsync(`taskkill /PID ${pid} /T /F`);
+          await execFileAsync(
+            'taskkill.exe',
+            ['/PID', String(pid), '/T', '/F'],
+            { timeout: 6000, windowsHide: true },
+          );
         } else {
           process.kill(pid, 'SIGKILL');
         }

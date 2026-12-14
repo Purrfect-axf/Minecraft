@@ -1,6 +1,7 @@
-import { execFile } from 'node:child_process';
+import { execFile, spawn } from 'node:child_process';
 import crypto from 'node:crypto';
 import fs from 'node:fs';
+import os from 'node:os';
 import path from 'node:path';
 import type {
   DashboardUpdateApplyResult,
@@ -21,6 +22,20 @@ const EXPECTED_SHA_ASSET_NAME = 'mc-dashboard-win-x64.exe.sha256';
 const MAX_RELEASE_NOTES_LEN = 1500;
 
 export type UpdateMode = 'git' | 'release';
+export type LaunchInstallerFn = (installerPath: string) => void;
+
+function defaultLaunchInstaller(installerPath: string): void {
+  const child = spawn(installerPath, [], {
+    detached: true,
+    stdio: 'ignore',
+  });
+  child.unref();
+}
+
+function isSetupExeAssetName(name: string): boolean {
+  const lower = name.trim().toLowerCase();
+  return lower.endsWith('-setup.exe') || lower.endsWith('x64-setup.exe');
+}
 
 export interface RunCommandOptions {
   cwd: string;
@@ -69,6 +84,7 @@ interface ReleaseMetadata {
   assetSizeBytes: number | null;
   exeDownloadUrl: string | null;
   checksumDownloadUrl: string | null;
+  isInstallerAsset: boolean;
 }
 
 function makeError(message: string, status = 400): Error {
@@ -300,6 +316,7 @@ function parseDirtyTrackedFiles(porcelainOut: string): string[] {
 export class UpdateService {
   private readonly rootDir: string;
   private readonly mode: UpdateMode;
+  private readonly desktopMode: boolean;
   private readonly appVersionOverride?: string;
   private readonly releaseRepo: string;
   private readonly execPath: string;
@@ -307,6 +324,7 @@ export class UpdateService {
   private readonly processManager: Pick<ProcessManager, 'getActiveServerNames'>;
   private readonly notificationBus?: NotificationBus;
   private readonly runCmd: RunCommandFn;
+  private readonly launchInstaller: LaunchInstallerFn;
   private readonly onRequestRestart?: () => void;
   private updating = false;
   private restartTimer: ReturnType<typeof setTimeout> | null = null;
@@ -315,6 +333,7 @@ export class UpdateService {
   constructor({
     rootDir,
     mode = isCompiledBinary() ? 'release' : 'git',
+    desktopMode = false,
     appVersion,
     releaseRepo = process.env.UPDATE_GITHUB_REPO || DEFAULT_RELEASE_REPO,
     execPath = process.execPath,
@@ -322,10 +341,12 @@ export class UpdateService {
     processManager,
     notificationBus,
     runCmdFn = defaultRunCommand,
+    launchInstallerFn = defaultLaunchInstaller,
     onRequestRestart,
   }: {
     rootDir: string;
     mode?: UpdateMode;
+    desktopMode?: boolean;
     appVersion?: string;
     releaseRepo?: string;
     execPath?: string;
@@ -333,10 +354,12 @@ export class UpdateService {
     processManager: Pick<ProcessManager, 'getActiveServerNames'>;
     notificationBus?: NotificationBus;
     runCmdFn?: RunCommandFn;
+    launchInstallerFn?: LaunchInstallerFn;
     onRequestRestart?: () => void;
   }) {
     this.rootDir = rootDir;
     this.mode = mode;
+    this.desktopMode = Boolean(desktopMode);
     this.appVersionOverride =
       typeof appVersion === 'string' && appVersion.trim()
         ? appVersion.trim()
@@ -347,6 +370,7 @@ export class UpdateService {
     this.processManager = processManager;
     this.notificationBus = notificationBus;
     this.runCmd = runCmdFn;
+    this.launchInstaller = launchInstallerFn;
     this.onRequestRestart = onRequestRestart;
   }
 
@@ -437,18 +461,46 @@ export class UpdateService {
       ? (payload.assets as GitHubReleaseAssetPayload[])
       : [];
 
-    const exeAsset = rawAssets.find(
+    const installerAsset = this.desktopMode
+      ? rawAssets.find(
+          (a) => typeof a.name === 'string' && isSetupExeAssetName(a.name),
+        )
+      : undefined;
+
+    const portableExeAsset = rawAssets.find(
       (a) =>
         typeof a.name === 'string' &&
         a.name.trim().toLowerCase() === EXPECTED_EXE_ASSET_NAME,
     );
 
+    const isInstallerAsset = Boolean(installerAsset);
+    const exeAsset = installerAsset ?? portableExeAsset;
+
+    const exeNameLower =
+      typeof exeAsset?.name === 'string'
+        ? exeAsset.name.trim().toLowerCase()
+        : '';
+
     const checksumAsset =
-      rawAssets.find(
-        (a) =>
-          typeof a.name === 'string' &&
-          a.name.trim().toLowerCase() === EXPECTED_SHA_ASSET_NAME,
-      ) ??
+      (exeNameLower
+        ? rawAssets.find(
+            (a) =>
+              typeof a.name === 'string' &&
+              a.name.trim().toLowerCase() === `${exeNameLower}.sha256`,
+          )
+        : undefined) ??
+      (isInstallerAsset
+        ? rawAssets.find(
+            (a) =>
+              typeof a.name === 'string' &&
+              a.name.trim().toLowerCase().endsWith('.sha256') &&
+              isSetupExeAssetName(a.name.trim().slice(0, -'.sha256'.length)),
+          )
+        : rawAssets.find(
+            (a) =>
+              typeof a.name === 'string' &&
+              a.name.trim().toLowerCase() === EXPECTED_SHA_ASSET_NAME,
+          )) ??
       rawAssets.find(
         (a) =>
           typeof a.name === 'string' &&
@@ -477,6 +529,7 @@ export class UpdateService {
           : null,
       exeDownloadUrl,
       checksumDownloadUrl,
+      isInstallerAsset,
     };
     this.cachedRelease = meta;
     return meta;
@@ -605,6 +658,7 @@ export class UpdateService {
 
     return {
       mode: 'release',
+      desktopMode: this.desktopMode,
       appVersion,
       releaseRepo: this.releaseRepo || null,
       latestVersion: cached?.latestVersion ?? null,
@@ -689,6 +743,7 @@ export class UpdateService {
 
     return {
       mode: 'git',
+      desktopMode: this.desktopMode,
       appVersion,
       releaseRepo: null,
       isGitRepo: local.isGitRepo,
@@ -810,14 +865,28 @@ export class UpdateService {
       };
     }
 
-    if (!release.exeDownloadUrl || !release.checksumDownloadUrl) {
+    if (this.desktopMode) {
+      if (
+        !release.isInstallerAsset ||
+        !release.exeDownloadUrl ||
+        !release.checksumDownloadUrl
+      ) {
+        throw makeError(
+          `Release ${release.latestVersion} ยังไม่มีไฟล์ตัวติดตั้ง Windows (-setup.exe) หรือไฟล์ .sha256 กรุณาดาวน์โหลดตัวติดตั้งด้วยตนเองจากหน้า GitHub Releases`,
+          400,
+        );
+      }
+    } else if (!release.exeDownloadUrl || !release.checksumDownloadUrl) {
       throw makeError(
         `Release ${release.latestVersion} ไม่มีไฟล์ ${EXPECTED_EXE_ASSET_NAME} หรือไฟล์ .sha256 สำหรับตรวจสอบความปลอดภัย`,
         400,
       );
     }
 
-    const exeUrl = assertHttpsUrl(release.exeDownloadUrl, 'ดาวน์โหลด .exe');
+    const exeUrl = assertHttpsUrl(
+      release.exeDownloadUrl,
+      this.desktopMode ? 'ดาวน์โหลดตัวติดตั้ง' : 'ดาวน์โหลด .exe',
+    );
     const checksumUrl = assertHttpsUrl(
       release.checksumDownloadUrl,
       'ไฟล์ SHA-256',
@@ -850,6 +919,54 @@ export class UpdateService {
       );
     }
     steps.push('อ่านค่า SHA-256 ต้นฉบับสำเร็จ');
+
+    if (this.desktopMode) {
+      const safeName = path
+        .basename(release.assetName || 'mc-server-cockpit-setup.exe')
+        .replace(/[^A-Za-z0-9._-]/g, '_');
+      const installerPath = path.join(
+        os.tmpdir(),
+        `mc-cockpit-update-${Date.now()}-${safeName}`,
+      );
+      try {
+        await this.downloadAndVerifyReleaseExe(
+          exeUrl,
+          expectedShaHex,
+          installerPath,
+        );
+        steps.push(
+          `ดาวน์โหลดและตรวจสอบ SHA-256 ไฟล์ ${release.assetName || safeName} ผ่าน`,
+        );
+        this.launchInstaller(installerPath);
+        steps.push('เปิดหน้าต่างตัวติดตั้งเวอร์ชันใหม่แล้ว');
+      } catch (err) {
+        try {
+          if (fs.existsSync(installerPath)) {
+            fs.unlinkSync(installerPath);
+          }
+        } catch {
+          // Ignore cleanup failure
+        }
+        throw err;
+      }
+
+      this.notificationBus?.push(
+        'info',
+        'ดาวน์โหลดตัวอัปเดตสำเร็จ',
+        `เปิดหน้าต่างตัวติดตั้ง ${release.latestVersion} แล้ว กรุณาทำตามขั้นตอนบนหน้าจอ`,
+      );
+
+      return {
+        updated: true,
+        previousCommit: appVersion,
+        currentCommit: release.latestVersion,
+        installedDeps: false,
+        restarting: false,
+        steps,
+        message:
+          'ดาวน์โหลดและเปิดหน้าต่างตัวติดตั้งเวอร์ชันใหม่แล้ว กรุณากดทำตามขั้นตอนบนหน้าจอ',
+      };
+    }
 
     const newPath = `${this.execPath}.new`;
     const oldPath = `${this.execPath}.old`;

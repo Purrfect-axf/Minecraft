@@ -114,6 +114,7 @@ export interface DashboardRuntimeOptions {
   rootDir?: string;
   updateRunCmdFn?: RunCommandFn;
   updateMode?: UpdateMode;
+  updateDesktopMode?: boolean;
   updateAppVersion?: string;
   updateReleaseRepo?: string;
   updateExecPath?: string;
@@ -398,6 +399,7 @@ export function createDashboardRuntime(
       options.rootDir ??
       (config.compiledBinary ? appRoot : DEFAULT_PROJECT_ROOT),
     mode: options.updateMode ?? (config.compiledBinary ? 'release' : 'git'),
+    desktopMode: options.updateDesktopMode ?? Boolean(config.desktopMode),
     appVersion: options.updateAppVersion,
     releaseRepo: options.updateReleaseRepo,
     execPath: options.updateExecPath,
@@ -464,6 +466,8 @@ export function createDashboardRuntime(
       success: true,
       ok: true,
       setupRequired: Boolean(config.setupRequired),
+      desktopMode: Boolean(config.desktopMode),
+      port: listeningPort > 0 ? listeningPort : config.port,
     }),
   );
 

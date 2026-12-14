@@ -1,0 +1,239 @@
+<!doctype html>
+<html lang="th">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>MC Server Cockpit</title>
+    <style>
+      :root {
+        color-scheme: dark;
+      }
+      * {
+        box-sizing: border-box;
+      }
+      html,
+      body {
+        margin: 0;
+        padding: 0;
+        width: 100%;
+        height: 100%;
+        background: radial-gradient(circle at 50% 30%, #162447 0%, #0b1120 68%);
+        color: #e2e8f0;
+        font-family: 'Segoe UI', system-ui, -apple-system, sans-serif;
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        user-select: none;
+        overflow: hidden;
+      }
+      .card {
+        position: relative;
+        display: flex;
+        flex-direction: column;
+        align-items: center;
+        text-align: center;
+        gap: 14px;
+        padding: 36px 40px 28px;
+        width: min(440px, calc(100vw - 32px));
+        border-radius: 20px;
+        background: rgba(15, 23, 42, 0.78);
+        border: 1px solid rgba(59, 130, 246, 0.25);
+        box-shadow:
+          0 28px 72px rgba(2, 6, 23, 0.72),
+          inset 0 1px 0 rgba(148, 163, 184, 0.1);
+      }
+      .brand-mark {
+        width: 56px;
+        height: 56px;
+        border-radius: 14px;
+        background: linear-gradient(145deg, rgba(30, 41, 59, 0.9), rgba(15, 23, 42, 0.95));
+        border: 1px solid rgba(59, 130, 246, 0.35);
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        box-shadow: 0 8px 24px rgba(37, 99, 235, 0.25);
+      }
+      .brand-name {
+        font-size: 11px;
+        font-weight: 700;
+        letter-spacing: 0.14em;
+        text-transform: uppercase;
+        color: #60a5fa;
+      }
+      .spinner {
+        width: 34px;
+        height: 34px;
+        margin-top: 2px;
+        border-radius: 9999px;
+        border: 3px solid rgba(59, 130, 246, 0.2);
+        border-top-color: #3b82f6;
+        animation: spin 0.85s linear infinite;
+      }
+      @keyframes spin {
+        to {
+          transform: rotate(360deg);
+        }
+      }
+      .title {
+        font-size: 18px;
+        font-weight: 600;
+        letter-spacing: 0.01em;
+        color: #f8fafc;
+      }
+      .subtitle {
+        font-size: 13px;
+        color: #94a3b8;
+        line-height: 1.5;
+        min-height: 20px;
+      }
+      .progress-wrap {
+        display: none;
+        width: 100%;
+        flex-direction: column;
+        gap: 8px;
+        margin-top: 4px;
+      }
+      .progress-meta {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        font-size: 12px;
+        color: #93c5fd;
+        font-variant-numeric: tabular-nums;
+      }
+      .progress-track {
+        width: 100%;
+        height: 8px;
+        border-radius: 9999px;
+        background: rgba(30, 41, 59, 0.95);
+        border: 1px solid rgba(59, 130, 246, 0.2);
+        overflow: hidden;
+      }
+      .progress-fill {
+        width: 0%;
+        height: 100%;
+        border-radius: 9999px;
+        background: linear-gradient(90deg, #2563eb 0%, #3b82f6 55%, #34d399 100%);
+        transition: width 160ms ease;
+      }
+      .error-box {
+        display: none;
+        width: 100%;
+        margin-top: 6px;
+        padding: 12px 14px;
+        border-radius: 10px;
+        background: rgba(127, 29, 29, 0.35);
+        border: 1px solid rgba(248, 113, 113, 0.4);
+        color: #fecaca;
+        font-size: 12.5px;
+        line-height: 1.5;
+        word-break: break-word;
+      }
+      .version-tag {
+        margin-top: 4px;
+        font-size: 11px;
+        color: #64748b;
+        letter-spacing: 0.04em;
+        font-variant-numeric: tabular-nums;
+      }
+      .is-progress .spinner {
+        display: none;
+      }
+      .is-progress .progress-wrap {
+        display: flex;
+      }
+      .is-error .spinner,
+      .is-error .progress-wrap {
+        display: none;
+      }
+      .is-error .error-box {
+        display: block;
+      }
+    </style>
+  </head>
+  <body>
+    <main id="splash-card" class="card">
+      <div class="brand-mark" aria-hidden="true">
+        <svg width="32" height="32" viewBox="0 0 32 32" fill="none">
+          <polygon points="16,3 28,9.5 16,16 4,9.5" fill="#22c55e" />
+          <polygon points="4,9.5 16,16 16,29 4,22.5" fill="#3b82f6" />
+          <polygon points="16,16 28,9.5 28,22.5 16,29" fill="#1d4ed8" />
+        </svg>
+      </div>
+      <div class="brand-name">MC Server Cockpit</div>
+      <div id="splash-spinner" class="spinner" aria-hidden="true"></div>
+      <div id="splash-title" class="title">กำลังตรวจสอบอัปเดต...</div>
+      <div id="splash-subtitle" class="subtitle">
+        กำลังเชื่อมต่อ GitHub Releases
+      </div>
+      <div id="splash-progress-wrap" class="progress-wrap">
+        <div class="progress-meta">
+          <span>ความคืบหน้า</span>
+          <span id="splash-percent">0%</span>
+        </div>
+        <div class="progress-track">
+          <div id="splash-progress-fill" class="progress-fill"></div>
+        </div>
+      </div>
+      <div id="splash-error" class="error-box" role="alert"></div>
+      <div id="splash-version" class="version-tag"></div>
+    </main>
+    <script>
+      window.__setSplashStatus = function (title, subtitle, progressPercentOrNull) {
+        var card = document.getElementById('splash-card');
+        var titleEl = document.getElementById('splash-title');
+        var subtitleEl = document.getElementById('splash-subtitle');
+        var fillEl = document.getElementById('splash-progress-fill');
+        var percentEl = document.getElementById('splash-percent');
+        if (card) {
+          card.classList.remove('is-error');
+        }
+        if (titleEl && title !== undefined && title !== null) {
+          titleEl.textContent = String(title);
+        }
+        if (subtitleEl && subtitle !== undefined && subtitle !== null) {
+          subtitleEl.textContent = String(subtitle);
+        }
+        if (
+          typeof progressPercentOrNull === 'number' &&
+          Number.isFinite(progressPercentOrNull)
+        ) {
+          var pct = Math.max(0, Math.min(100, progressPercentOrNull));
+          if (card) card.classList.add('is-progress');
+          if (fillEl) fillEl.style.width = pct.toFixed(1) + '%';
+          if (percentEl) percentEl.textContent = Math.round(pct) + '%';
+        } else {
+          if (card) card.classList.remove('is-progress');
+          if (fillEl) fillEl.style.width = '0%';
+          if (percentEl) percentEl.textContent = '0%';
+        }
+      };
+
+      window.__setSplashVersion = function (version) {
+        var el = document.getElementById('splash-version');
+        if (el && version) {
+          el.textContent = 'v' + String(version).replace(/^v/i, '');
+        }
+      };
+
+      window.__showStartupError = function (message) {
+        var card = document.getElementById('splash-card');
+        var title = document.getElementById('splash-title');
+        var subtitle = document.getElementById('splash-subtitle');
+        var errorBox = document.getElementById('splash-error');
+        if (card) {
+          card.classList.remove('is-progress');
+          card.classList.add('is-error');
+        }
+        if (title) title.textContent = 'ไม่สามารถเปิด MC Server Cockpit ได้';
+        if (subtitle) {
+          subtitle.textContent =
+            'เซิร์ฟเวอร์เบื้องหลังไม่สามารถเริ่มต้นทำงานได้ กรุณาปิดโปรแกรมแล้วลองเปิดใหม่อีกครั้ง';
+        }
+        if (errorBox) {
+          errorBox.textContent = String(message || 'Unknown startup error');
+        }
+      };
+    </script>
+  </body>
+</html>

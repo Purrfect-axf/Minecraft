@@ -9,6 +9,8 @@ const DIST_CLIENT_DIR = path.join(PROJECT_ROOT, 'dist', 'client');
 const BUILD_TMP_DIR = path.join(PROJECT_ROOT, '.build-tmp');
 const RELEASE_DIR = path.join(PROJECT_ROOT, 'release');
 const EXE_FILENAME = 'mc-dashboard-win-x64.exe';
+const SIDECAR_DIR = path.join(PROJECT_ROOT, 'src-tauri', 'binaries');
+const SIDECAR_FILENAME = 'mc-dashboard-server-x86_64-pc-windows-msvc.exe';
 
 function runChecked(args: string[], label: string): void {
   const proc = Bun.spawnSync([process.execPath, ...args], {
@@ -47,12 +49,14 @@ function computeFileSha256(filePath: string): Promise<string> {
 }
 
 async function main() {
+  const isSidecar = process.argv.includes('--sidecar');
+  const buildLabel = isSidecar ? 'build:sidecar' : 'build:exe';
   const pkg = JSON.parse(
     fs.readFileSync(path.join(PROJECT_ROOT, 'package.json'), 'utf8'),
   ) as { version?: string };
   const version = String(pkg.version || '2.0.0').trim();
 
-  console.log(`[build:exe] Building frontend assets (v${version})...`);
+  console.log(`[${buildLabel}] Building frontend assets (v${version})...`);
   runChecked(['run', 'build'], 'vite build');
 
   if (!fs.existsSync(path.join(DIST_CLIENT_DIR, 'index.html'))) {
@@ -65,10 +69,12 @@ async function main() {
   }
 
   fs.mkdirSync(BUILD_TMP_DIR, { recursive: true });
-  fs.mkdirSync(RELEASE_DIR, { recursive: true });
+  fs.mkdirSync(isSidecar ? SIDECAR_DIR : RELEASE_DIR, { recursive: true });
 
   const entryPath = path.join(BUILD_TMP_DIR, 'exe-entry.ts');
-  const outExePath = path.join(RELEASE_DIR, EXE_FILENAME);
+  const outExePath = isSidecar
+    ? path.join(SIDECAR_DIR, SIDECAR_FILENAME)
+    : path.join(RELEASE_DIR, EXE_FILENAME);
   const outShaPath = `${outExePath}.sha256`;
 
   try {
@@ -103,28 +109,25 @@ async function main() {
     fs.writeFileSync(entryPath, entrySource, 'utf8');
 
     console.log(
-      `[build:exe] Compiling standalone binary (${assetRelPaths.length} embedded client assets)...`,
+      `[${buildLabel}] Compiling ${isSidecar ? 'Tauri sidecar' : 'standalone'} binary (${assetRelPaths.length} embedded client assets)...`,
     );
-    runChecked(
-      [
-        'build',
-        '--compile',
-        '--minify',
-        entryPath,
-        '--outfile',
-        outExePath,
-      ],
-      'bun build --compile',
-    );
+    const compileArgs = ['build', '--compile', '--minify'];
+    if (isSidecar && process.platform === 'win32') {
+      compileArgs.push('--windows-hide-console');
+    }
+    compileArgs.push(entryPath, '--outfile', outExePath);
+    runChecked(compileArgs, 'bun build --compile');
 
     const sha256 = await computeFileSha256(outExePath);
-    fs.writeFileSync(outShaPath, `${sha256}  ${EXE_FILENAME}\n`, 'utf8');
+    if (!isSidecar) {
+      fs.writeFileSync(outShaPath, `${sha256}  ${EXE_FILENAME}\n`, 'utf8');
+    }
 
     const stat = fs.statSync(outExePath);
     const sizeMb = (stat.size / (1024 * 1024)).toFixed(2);
-    console.log(`[build:exe] Output: ${outExePath}`);
-    console.log(`[build:exe] Size: ${stat.size} bytes (${sizeMb} MB)`);
-    console.log(`[build:exe] SHA-256: ${sha256}`);
+    console.log(`[${buildLabel}] Output: ${outExePath}`);
+    console.log(`[${buildLabel}] Size: ${stat.size} bytes (${sizeMb} MB)`);
+    console.log(`[${buildLabel}] SHA-256: ${sha256}`);
   } finally {
     fs.rmSync(BUILD_TMP_DIR, { recursive: true, force: true });
   }

@@ -25,6 +25,36 @@ export interface SystemInfoProvider {
   fsSize(): Promise<Array<{ mount: string; available: number; size: number }>>;
 }
 
+function createDefaultSystemInfoProvider(
+  serverPaths: ServerPaths,
+): SystemInfoProvider {
+  return {
+    currentLoad: () => si.currentLoad(),
+    async fsSize() {
+      try {
+        const statTarget = fs.existsSync(serverPaths.root)
+          ? serverPaths.root
+          : path.parse(serverPaths.root).root || process.cwd();
+        const stat = await fsp.statfs(statTarget);
+        const blockSize = Number(stat.bsize) || 4096;
+        const total = Number(stat.blocks) * blockSize;
+        const available = Number(stat.bavail) * blockSize;
+        if (Number.isFinite(total) && total > 0 && Number.isFinite(available)) {
+          const rootMount = path.parse(statTarget).root;
+          const mount =
+            process.platform === 'win32'
+              ? rootMount.replace(/[\\/]+$/, '')
+              : rootMount || '/';
+          return [{ mount, available, size: total }];
+        }
+      } catch {
+        // Fall back to systeminformation if statfs is unavailable
+      }
+      return si.fsSize();
+    },
+  };
+}
+
 export class TelemetryService {
   private readonly serverPaths: ServerPaths;
   private readonly processManager: ProcessManager;
@@ -65,7 +95,7 @@ export class TelemetryService {
     rconService,
     db,
     wsHub,
-    systemInfo = si as unknown as SystemInfoProvider,
+    systemInfo,
     publicHost = '',
     maxUploadMb = 500,
     discordWebhookConfigured = false,
@@ -91,7 +121,7 @@ export class TelemetryService {
     this.rconService = rconService;
     this.db = db;
     this.wsHub = wsHub;
-    this.si = systemInfo;
+    this.si = systemInfo ?? createDefaultSystemInfoProvider(serverPaths);
     this.publicHost = publicHost;
     this.maxUploadMb = maxUploadMb;
     this.discordWebhookConfigured = discordWebhookConfigured;

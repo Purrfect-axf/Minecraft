@@ -812,4 +812,170 @@ describe('GitHub Auto-Update Engine (UpdateService + /api/update RBAC)', () => {
     const blockedTraversal = await fetch(`${baseUrl}/../.env`);
     expect(blockedTraversal.status).toBe(404);
   });
+
+  test('desktopMode release update prefers -setup.exe, verifies SHA-256, launches installer from temp, and never swaps execPath', async () => {
+    const tempRoot = await fsp.mkdtemp(path.join(os.tmpdir(), 'mc-v2-desk-upd-'));
+    tempDirs.push(tempRoot);
+    const execPath = path.join(tempRoot, 'mc-dashboard-server.exe');
+    const originalExec = Buffer.from('SIDECAR_EXECUTABLE_UNTOUCHED');
+    await fsp.writeFile(execPath, originalExec);
+
+    const installerBytes = Buffer.from('NSIS_SETUP_INSTALLER_v2.1.0');
+    const expectedSha = crypto
+      .createHash('sha256')
+      .update(installerBytes)
+      .digest('hex');
+
+    const mockFetch: typeof fetch = (async (input: string | URL | Request) => {
+      const url =
+        typeof input === 'string'
+          ? input
+          : input instanceof URL
+            ? input.toString()
+            : input.url;
+      if (url.endsWith('/releases/latest')) {
+        return new Response(
+          JSON.stringify({
+            tag_name: 'v2.1.0',
+            html_url: 'https://github.com/Purrfect-axf/Minecraft/releases/tag/v2.1.0',
+            assets: [
+              {
+                name: 'mc-dashboard-win-x64.exe',
+                browser_download_url:
+                  'https://github.com/Purrfect-axf/Minecraft/releases/download/v2.1.0/mc-dashboard-win-x64.exe',
+                size: 1234,
+              },
+              {
+                name: 'mc-dashboard-win-x64.exe.sha256',
+                browser_download_url:
+                  'https://github.com/Purrfect-axf/Minecraft/releases/download/v2.1.0/mc-dashboard-win-x64.exe.sha256',
+              },
+              {
+                name: 'MC Server Cockpit_2.1.0_x64-setup.exe',
+                browser_download_url:
+                  'https://github.com/Purrfect-axf/Minecraft/releases/download/v2.1.0/MC.Server.Cockpit_2.1.0_x64-setup.exe',
+                size: installerBytes.byteLength,
+              },
+              {
+                name: 'MC Server Cockpit_2.1.0_x64-setup.exe.sha256',
+                browser_download_url:
+                  'https://github.com/Purrfect-axf/Minecraft/releases/download/v2.1.0/MC.Server.Cockpit_2.1.0_x64-setup.exe.sha256',
+              },
+            ],
+          }),
+          { status: 200 },
+        );
+      }
+      if (url.endsWith('x64-setup.exe.sha256')) {
+        return new Response(
+          `${expectedSha}  MC Server Cockpit_2.1.0_x64-setup.exe\n`,
+          { status: 200 },
+        );
+      }
+      if (url.endsWith('x64-setup.exe')) {
+        return new Response(installerBytes, { status: 200 });
+      }
+      return new Response('Unexpected URL', { status: 404 });
+    }) as typeof fetch;
+
+    const launchedPaths: string[] = [];
+    const svc = new UpdateService({
+      rootDir: tempRoot,
+      mode: 'release',
+      desktopMode: true,
+      appVersion: '2.0.1',
+      execPath,
+      fetchFn: mockFetch,
+      processManager: { getActiveServerNames: () => [] },
+      launchInstallerFn: (installerPath) => {
+        launchedPaths.push(installerPath);
+      },
+    });
+    cleanups.push(() => {
+      svc.shutdown();
+      for (const p of launchedPaths) {
+        try {
+          fs.unlinkSync(p);
+        } catch {}
+      }
+    });
+
+    const status = await svc.getStatus({ fetchRemote: true });
+    expect(status.desktopMode).toBe(true);
+    expect(status.assetName).toBe('MC Server Cockpit_2.1.0_x64-setup.exe');
+    expect(status.assetSizeBytes).toBe(installerBytes.byteLength);
+    expect(status.updateAvailable).toBe(true);
+
+    const res = await svc.applyUpdate({ restart: true });
+    expect(res.updated).toBe(true);
+    expect(res.restarting).toBe(false);
+    expect(res.currentCommit).toBe('v2.1.0');
+    expect(launchedPaths.length).toBe(1);
+    expect(launchedPaths[0].startsWith(os.tmpdir())).toBe(true);
+    expect(fs.readFileSync(launchedPaths[0]).equals(installerBytes)).toBe(true);
+    expect(fs.readFileSync(execPath).equals(originalExec)).toBe(true);
+    expect(fs.existsSync(`${execPath}.old`)).toBe(false);
+    expect(fs.existsSync(`${execPath}.new`)).toBe(false);
+  });
+
+  test('desktopMode release update fails clearly with 400 when release lacks -setup.exe installer', async () => {
+    const tempRoot = await fsp.mkdtemp(path.join(os.tmpdir(), 'mc-v2-desk-noinst-'));
+    tempDirs.push(tempRoot);
+    const execPath = path.join(tempRoot, 'mc-dashboard-server.exe');
+    await fsp.writeFile(execPath, 'SIDECAR_UNTOUCHED');
+
+    const mockFetch: typeof fetch = (async (input: string | URL | Request) => {
+      const url =
+        typeof input === 'string'
+          ? input
+          : input instanceof URL
+            ? input.toString()
+            : input.url;
+      if (url.endsWith('/releases/latest')) {
+        return new Response(
+          JSON.stringify({
+            tag_name: 'v2.2.0',
+            assets: [
+              {
+                name: 'mc-dashboard-win-x64.exe',
+                browser_download_url:
+                  'https://github.com/Purrfect-axf/Minecraft/releases/download/v2.2.0/mc-dashboard-win-x64.exe',
+              },
+              {
+                name: 'mc-dashboard-win-x64.exe.sha256',
+                browser_download_url:
+                  'https://github.com/Purrfect-axf/Minecraft/releases/download/v2.2.0/mc-dashboard-win-x64.exe.sha256',
+              },
+            ],
+          }),
+          { status: 200 },
+        );
+      }
+      return new Response('Unexpected', { status: 500 });
+    }) as typeof fetch;
+
+    const svc = new UpdateService({
+      rootDir: tempRoot,
+      mode: 'release',
+      desktopMode: true,
+      appVersion: '2.0.1',
+      execPath,
+      fetchFn: mockFetch,
+      processManager: { getActiveServerNames: () => [] },
+    });
+
+    const status = await svc.getStatus({ fetchRemote: true });
+    expect(status.desktopMode).toBe(true);
+    expect(status.assetName).toBe('mc-dashboard-win-x64.exe');
+
+    let err: (Error & { status?: number }) | null = null;
+    try {
+      await svc.applyUpdate({ restart: true });
+    } catch (e) {
+      err = e as Error & { status?: number };
+    }
+    expect(err?.status).toBe(400);
+    expect(err?.message).toContain('-setup.exe');
+    expect(fs.readFileSync(execPath, 'utf8')).toBe('SIDECAR_UNTOUCHED');
+  });
 });

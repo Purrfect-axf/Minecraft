@@ -1,4 +1,4 @@
-import { exec } from 'node:child_process';
+import { execFile } from 'node:child_process';
 import crypto from 'node:crypto';
 import fs from 'node:fs';
 import fsp from 'node:fs/promises';
@@ -53,12 +53,14 @@ async function downloadToFile(url: string, destPath: string): Promise<void> {
 
 function runServerInstaller(jarPath: string, targetFolder: string): Promise<string> {
   return new Promise((resolve, reject) => {
-    exec(
-      `java -jar "${jarPath}" --installServer`,
+    execFile(
+      'java',
+      ['-jar', jarPath, '--installServer'],
       {
         cwd: targetFolder,
         timeout: 5 * 60 * 1000,
         maxBuffer: 1024 * 1024 * 50,
+        windowsHide: true,
       },
       (error, stdout) => {
         if (error) {

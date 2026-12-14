@@ -99,16 +99,27 @@ export function DashboardUpdateView({
     if (!updateStatus || !canApplyUpdate) return;
     const hasRunning = updateStatus.activeServers.length > 0;
     const isReleaseMode = updateStatus.mode === 'release';
+    const isDesktopMode = Boolean(updateStatus.desktopMode);
     const confirmRes = await onConfirm({
-      title: `อัปเดตและรีสตาร์ตแดชบอร์ดบน "${activeTargetLabel}"?`,
+      title: isDesktopMode
+        ? `ดาวน์โหลดตัวติดตั้งอัปเดตสำหรับ "${activeTargetLabel}"?`
+        : `อัปเดตและรีสตาร์ตแดชบอร์ดบน "${activeTargetLabel}"?`,
       description: isReleaseMode
-        ? hasRunning
-          ? `คำเตือน: พบเซิร์ฟเวอร์กำลังรันอยู่ (${updateStatus.activeServers.join(', ')}) — ตัวเซิร์ฟเวอร์ Minecraft จะไม่ถูกปิด แต่ตัวโปรแกรม Dashboard จะดาวน์โหลด ${updateStatus.latestVersion || 'เวอร์ชันใหม่'}, ตรวจ SHA-256 และรีสตาร์ตตัวเองชั่วคราว ~5-10 วินาที ยืนยันอัปเดตขณะรันหรือไม่?`
-          : `ระบบจะดาวน์โหลดไฟล์ .exe เวอร์ชัน ${updateStatus.latestVersion || 'ใหม่'}, ตรวจความถูกต้องด้วย SHA-256 แล้วสลับไฟล์และรีสตาร์ตโปรแกรมให้อัตโนมัติ`
+        ? isDesktopMode
+          ? hasRunning
+            ? `คำเตือน: พบเซิร์ฟเวอร์กำลังรันอยู่ (${updateStatus.activeServers.join(', ')}) — ระบบจะดาวน์โหลดตัวติดตั้งเวอร์ชัน ${updateStatus.latestVersion || 'ใหม่'}, ตรวจ SHA-256 และเปิดหน้าต่างตัวติดตั้งเวอร์ชันใหม่ (ตัวเซิร์ฟเวอร์ Minecraft ที่เปิดอยู่จะไม่ถูกปิด แต่ตัวโปรแกรม Desktop อาจต้องปิดชั่วคราวระหว่างติดตั้ง) ยืนยันหรือไม่?`
+            : `ระบบจะดาวน์โหลดตัวติดตั้งเวอร์ชัน ${updateStatus.latestVersion || 'ใหม่'}, ตรวจความถูกต้องด้วย SHA-256 และเปิดหน้าต่างตัวติดตั้งเวอร์ชันใหม่ให้คุณกดทำตามขั้นตอนบนหน้าจอ`
+          : hasRunning
+            ? `คำเตือน: พบเซิร์ฟเวอร์กำลังรันอยู่ (${updateStatus.activeServers.join(', ')}) — ตัวเซิร์ฟเวอร์ Minecraft จะไม่ถูกปิด แต่ตัวโปรแกรม Dashboard จะดาวน์โหลด ${updateStatus.latestVersion || 'เวอร์ชันใหม่'}, ตรวจ SHA-256 และรีสตาร์ตตัวเองชั่วคราว ~5-10 วินาที ยืนยันอัปเดตขณะรันหรือไม่?`
+            : `ระบบจะดาวน์โหลดไฟล์ .exe เวอร์ชัน ${updateStatus.latestVersion || 'ใหม่'}, ตรวจความถูกต้องด้วย SHA-256 แล้วสลับไฟล์และรีสตาร์ตโปรแกรมให้อัตโนมัติ`
         : hasRunning
           ? `คำเตือน: พบเซิร์ฟเวอร์กำลังรันอยู่ (${updateStatus.activeServers.join(', ')}) — ตัวเซิร์ฟเวอร์ Minecraft จะไม่ถูกปิด แต่หน้าเว็บ Dashboard จะรีสตาร์ตและตัดการเชื่อมต่อชั่วคราว ~5-10 วินาที ยืนยันอัปเดตขณะรันหรือไม่?`
           : `ระบบจะดึงโค้ดใหม่ ${updateStatus.behindCount} commit (${updateStatus.remoteCommit || ''}), Build หน้าเว็บใหม่ และรีสตาร์ต Dashboard อัตโนมัติ (ใช้เวลาประมาณ 5-15 วินาที)`,
-      confirmLabel: hasRunning ? 'ยืนยันอัปเดตขณะรัน' : 'อัปเดตและรีสตาร์ต',
+      confirmLabel: hasRunning
+        ? 'ยืนยันอัปเดตขณะรัน'
+        : isDesktopMode
+          ? 'ดาวน์โหลดและเปิดตัวติดตั้ง'
+          : 'อัปเดตและรีสตาร์ต',
       variant: 'warning',
     });
     if (!confirmRes.confirmed) return;
@@ -179,7 +190,9 @@ export function DashboardUpdateView({
                   v{updateStatus.appVersion}
                 </div>
                 <div className="text-[11px] text-emerald-300">
-                  โหมด Standalone (.exe)
+                  {updateStatus.desktopMode
+                    ? 'โหมด Desktop App (Installer)'
+                    : 'โหมด Standalone (.exe)'}
                 </div>
               </div>
 

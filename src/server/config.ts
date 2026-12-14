@@ -18,6 +18,10 @@ export function isCompiledBinary(): boolean {
 }
 
 export function resolveAppRoot(): string {
+  const envAppRoot = process.env.MC_APP_ROOT?.trim();
+  if (envAppRoot) {
+    return path.resolve(envAppRoot);
+  }
   return isCompiledBinary() ? path.dirname(process.execPath) : PROJECT_ROOT;
 }
 
@@ -40,6 +44,7 @@ export interface DashboardConfig {
   envPath?: string;
   setupRequired?: boolean;
   compiledBinary?: boolean;
+  desktopMode?: boolean;
   nodeName?: string;
   discoveryEnabled?: boolean;
   discoveryPort?: number;
@@ -50,6 +55,7 @@ export interface ResolvedDashboardConfig extends DashboardConfig {
   envPath: string;
   setupRequired: boolean;
   compiledBinary: boolean;
+  desktopMode: boolean;
   ownerUsername: string;
   nodeName: string;
   discoveryEnabled: boolean;
@@ -63,6 +69,7 @@ export interface ConfigOverrides {
   appRoot?: string;
   envPath?: string;
   compiledBinary?: boolean;
+  desktopMode?: boolean;
   ownerUsername?: string;
   nodeName?: string;
   discoveryEnabled?: boolean;
@@ -204,14 +211,19 @@ export function createConfig(
 ): ResolvedDashboardConfig {
   const compiledBinary =
     overrides.compiledBinary ?? isCompiledBinary();
+  const isolatedEnv = Boolean(overrides.isolatedEnv);
+  const envAppRoot = !isolatedEnv ? process.env.MC_APP_ROOT?.trim() : undefined;
   const appRoot = path.resolve(
     overrides.appRoot ??
-      (compiledBinary ? path.dirname(process.execPath) : PROJECT_ROOT),
+      (envAppRoot ||
+        (compiledBinary ? path.dirname(process.execPath) : PROJECT_ROOT)),
   );
+  if (!overrides.appRoot && envAppRoot) {
+    fs.mkdirSync(appRoot, { recursive: true });
+  }
   const envPath = path.resolve(
     overrides.envPath ?? path.join(appRoot, '.env'),
   );
-  const isolatedEnv = Boolean(overrides.isolatedEnv);
 
   const loaded =
     overrides.loadEnv !== false
@@ -237,6 +249,11 @@ export function createConfig(
     );
   }
 
+  const desktopMode =
+    overrides.desktopMode ??
+    (readEnv('MC_DESKTOP_MODE') === '1' ||
+      (!isolatedEnv && process.argv.includes('--desktop-mode')));
+
   const defaultHost = compiledBinary || setupRequired ? '0.0.0.0' : '127.0.0.1';
   const envHost = readEnv('HOST');
   const host = String(
@@ -257,7 +274,7 @@ export function createConfig(
   }
 
   const defaultServersPath =
-    compiledBinary || setupRequired
+    compiledBinary || setupRequired || desktopMode
       ? path.join(appRoot, 'servers')
       : 'E:\\MinecraftServer\\Server';
 
@@ -358,6 +375,7 @@ export function createConfig(
     envPath,
     setupRequired,
     compiledBinary,
+    desktopMode,
     nodeName,
     discoveryEnabled,
     discoveryPort,

@@ -4,6 +4,10 @@ data/
 servers/
 .build-tmp/
 release/
+src-tauri/target/
+src-tauri/gen/schemas/
+src-tauri/binaries/*.exe
+!src-tauri/binaries/.gitkeep
 .env
 .env.*
 !.env.example

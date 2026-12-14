@@ -833,6 +833,7 @@ export interface LocalNodeTokenStatus {
 
 export interface DashboardUpdateStatus {
   mode: 'git' | 'release';
+  desktopMode?: boolean;
   appVersion: string;
   releaseRepo?: string | null;
   latestVersion?: string | null;

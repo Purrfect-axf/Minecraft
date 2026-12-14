@@ -831,6 +831,7 @@ export class JavaRuntimeService {
         await fsp.writeFile(tgzPath, archiveBuf);
         await execFileAsync('tar', ['-xzf', tgzPath, '-C', extractDir], {
           timeout: 120_000,
+          windowsHide: true,
         });
       }
 

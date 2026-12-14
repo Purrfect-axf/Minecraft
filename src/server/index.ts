@@ -10,8 +10,12 @@ function escapePowerShellSingleQuoted(value: string): string {
   return value.replace(/'/g, "''");
 }
 
-function openBrowserOnce(port: number): void {
-  if (process.argv.includes('--no-browser') || process.env.NO_AUTO_OPEN === '1') {
+function openBrowserOnce(port: number, desktopMode = false): void {
+  if (
+    desktopMode ||
+    process.argv.includes('--no-browser') ||
+    process.env.NO_AUTO_OPEN === '1'
+  ) {
     return;
   }
   if (process.platform !== 'win32') return;
@@ -115,10 +119,11 @@ export function startDashboardServer(): void {
     if (config.discoveryEnabled) {
       runtime.services.discoveryService.sendBeaconNow();
     }
+    console.log(`MC_COCKPIT_READY_URL=http://127.0.0.1:${server.port}`);
   }
 
   if (config.compiledBinary && server.port) {
-    openBrowserOnce(server.port);
+    openBrowserOnce(server.port, config.desktopMode);
   }
 
   // Warm up initial telemetry & external process scan asynchronously after listen
@@ -144,14 +149,28 @@ export function startDashboardServer(): void {
   console.log(`Servers folder: ${config.serversPath}`);
   console.log(`SQLite data dir: ${config.dataDir}`);
 
+  let shuttingDown = false;
   const gracefulShutdown = () => {
-    runtime.shutdown();
-    server.stop(true);
+    if (shuttingDown) return;
+    shuttingDown = true;
+    try {
+      runtime.shutdown();
+    } catch {}
+    try {
+      server?.stop(true);
+    } catch {}
     process.exit(0);
   };
 
   process.on('SIGINT', gracefulShutdown);
   process.on('SIGTERM', gracefulShutdown);
+
+  if (process.argv.includes('--exit-on-stdin-eof')) {
+    process.stdin.resume();
+    process.stdin.on('end', gracefulShutdown);
+    process.stdin.on('close', gracefulShutdown);
+    process.stdin.on('error', gracefulShutdown);
+  }
 }
 
 if (import.meta.main) {
