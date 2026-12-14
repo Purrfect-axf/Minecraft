@@ -7,6 +7,7 @@ import type {
   ContentType,
   ContentVersionFile,
   ContentVersionItem,
+  IntegrationTestResult,
 } from '../../../shared/types.ts';
 import {
   BoundedTtlCache,
@@ -270,6 +271,92 @@ export class CurseForgeProvider implements ContentProvider {
 
   isConfigured(): boolean {
     return this.apiKey.length > 0;
+  }
+
+  async testApiKey(overrideKey?: string): Promise<IntegrationTestResult> {
+    const key = String(
+      overrideKey !== undefined ? overrideKey : this.apiKey,
+    ).trim();
+    if (!key) {
+      return {
+        ok: false,
+        provider: 'curseforge',
+        message: 'ยังไม่ได้ระบุ CurseForge API Key',
+        detail: null,
+        httpStatus: null,
+      };
+    }
+
+    const fn = this.fetchImpl ?? globalThis.fetch;
+    try {
+      const res = await fn(
+        `${this.apiBase}/games/${CURSEFORGE_GAME_ID_MINECRAFT}`,
+        {
+          method: 'GET',
+          headers: {
+            Accept: 'application/json',
+            'User-Agent': MODRINTH_USER_AGENT,
+            'x-api-key': key,
+          },
+          signal: AbortSignal.timeout(8000),
+        },
+      );
+
+      if (res.ok) {
+        let gameName = '';
+        try {
+          const json = (await res.json()) as { data?: { name?: string } };
+          gameName = String(json?.data?.name || '').trim();
+        } catch {
+          // Ignore optional body parse error
+        }
+        return {
+          ok: true,
+          provider: 'curseforge',
+          message: 'เชื่อมต่อ CurseForge API สำเร็จ',
+          detail: gameName ? `พร้อมใช้งานสำหรับ ${gameName}` : null,
+          httpStatus: res.status,
+        };
+      }
+
+      if (res.status === 401 || res.status === 403) {
+        return {
+          ok: false,
+          provider: 'curseforge',
+          message:
+            'CurseForge ปฏิเสธ API Key (403) — กรุณาใช้ Core API Key (60 ตัวอักษร ขึ้นต้นด้วย $2a$10$) จาก console.curseforge.com/#/api-keys',
+          detail: null,
+          httpStatus: res.status,
+        };
+      }
+      if (res.status === 429) {
+        return {
+          ok: false,
+          provider: 'curseforge',
+          message:
+            'CurseForge จำกัดคำขอชั่วคราว (429) กรุณารอสักครู่แล้วลองใหม่',
+          detail: null,
+          httpStatus: 429,
+        };
+      }
+
+      return {
+        ok: false,
+        provider: 'curseforge',
+        message: `ไม่สามารถเชื่อมต่อ CurseForge API ได้ (HTTP ${res.status})`,
+        detail: null,
+        httpStatus: res.status,
+      };
+    } catch {
+      return {
+        ok: false,
+        provider: 'curseforge',
+        message:
+          'ไม่สามารถเชื่อมต่อ CurseForge API ได้ กรุณาตรวจสอบอินเทอร์เน็ต',
+        detail: null,
+        httpStatus: null,
+      };
+    }
   }
 
   clearCache(): void {

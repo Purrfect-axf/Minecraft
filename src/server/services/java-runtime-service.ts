@@ -17,7 +17,20 @@ import type { WsHub } from './ws-hub.ts';
 const execFileAsync = util.promisify(execFile);
 
 const CACHE_TTL_MS = 30_000;
-const INSTALLABLE_MAJORS = [8, 17, 21] as const;
+const CATALOG_CACHE_TTL_MS = 6 * 60 * 60 * 1000;
+const CATALOG_FALLBACK_TTL_MS = 60_000;
+const FALLBACK_INSTALLABLE_MAJORS = [8, 11, 16, 17, 21, 25] as const;
+const FALLBACK_LTS_MAJORS = [8, 11, 17, 21, 25] as const;
+const ADOPTIUM_RELEASES_URL =
+  'https://api.adoptium.net/v3/info/available_releases';
+
+export interface JavaReleaseCatalog {
+  installableMajors: number[];
+  ltsMajors: number[];
+  latestMajor: number;
+  latestLtsMajor: number;
+  source: 'adoptium' | 'fallback';
+}
 const ALLOWED_DOWNLOAD_HOSTS = new Set([
   'api.adoptium.net',
   'github.com',
@@ -179,6 +192,8 @@ export class JavaRuntimeService {
 
   private cachedRuntimes: JavaRuntimeInfo[] | null = null;
   private cacheExpiresAt = 0;
+  private cachedCatalog: JavaReleaseCatalog | null = null;
+  private catalogExpiresAt = 0;
   private readonly installingMajors = new Set<number>();
 
   constructor({
@@ -371,8 +386,96 @@ export class JavaRuntimeService {
     return found;
   }
 
+  async getAvailableCatalog(forceRefresh = false): Promise<JavaReleaseCatalog> {
+    const now = Date.now();
+    if (!forceRefresh && this.cachedCatalog && now < this.catalogExpiresAt) {
+      return this.cachedCatalog;
+    }
+
+    const fallback: JavaReleaseCatalog = {
+      installableMajors: [...FALLBACK_INSTALLABLE_MAJORS],
+      ltsMajors: [...FALLBACK_LTS_MAJORS],
+      latestMajor: 25,
+      latestLtsMajor: 25,
+      source: 'fallback',
+    };
+
+    try {
+      const res = await this.fetchFn(ADOPTIUM_RELEASES_URL, {
+        headers: { Accept: 'application/json' },
+        signal: AbortSignal.timeout(5000),
+      });
+      if (!res.ok) {
+        this.cachedCatalog = fallback;
+        this.catalogExpiresAt = now + CATALOG_FALLBACK_TTL_MS;
+        return fallback;
+      }
+
+      const data = (await res.json()) as {
+        available_releases?: unknown;
+        available_lts_releases?: unknown;
+        most_recent_feature_release?: unknown;
+        most_recent_lts?: unknown;
+      };
+
+      const sanitizeMajors = (input: unknown): number[] => {
+        if (!Array.isArray(input)) return [];
+        const unique = new Set<number>();
+        for (const item of input) {
+          const n = Number(item);
+          if (Number.isInteger(n) && n >= 8 && n <= 99) {
+            unique.add(n);
+          }
+        }
+        return [...unique].sort((a, b) => a - b);
+      };
+
+      const releases = sanitizeMajors(data?.available_releases);
+      if (releases.length === 0) {
+        this.cachedCatalog = fallback;
+        this.catalogExpiresAt = now + CATALOG_FALLBACK_TTL_MS;
+        return fallback;
+      }
+
+      const releaseSet = new Set(releases);
+      const ltsReleases = sanitizeMajors(data?.available_lts_releases).filter(
+        (m) => releaseSet.has(m),
+      );
+      const rawLatest = Number(data?.most_recent_feature_release);
+      const latestMajor =
+        Number.isInteger(rawLatest) && releaseSet.has(rawLatest)
+          ? rawLatest
+          : releases[releases.length - 1];
+      const rawLatestLts = Number(data?.most_recent_lts);
+      const latestLtsMajor =
+        Number.isInteger(rawLatestLts) && releaseSet.has(rawLatestLts)
+          ? rawLatestLts
+          : ltsReleases.length > 0
+            ? ltsReleases[ltsReleases.length - 1]
+            : latestMajor;
+
+      const catalog: JavaReleaseCatalog = {
+        installableMajors: releases,
+        ltsMajors: ltsReleases.length > 0 ? ltsReleases : [latestLtsMajor],
+        latestMajor,
+        latestLtsMajor,
+        source: 'adoptium',
+      };
+      this.cachedCatalog = catalog;
+      this.catalogExpiresAt = now + CATALOG_CACHE_TTL_MS;
+      return catalog;
+    } catch {
+      this.cachedCatalog = fallback;
+      this.catalogExpiresAt = now + CATALOG_FALLBACK_TTL_MS;
+      return fallback;
+    }
+  }
+
   async listRuntimes(forceRefresh = false): Promise<JavaRuntimeInfo[]> {
     const now = Date.now();
+    if (forceRefresh) {
+      this.catalogExpiresAt = 0;
+    }
     if (!forceRefresh && this.cachedRuntimes && now < this.cacheExpiresAt) {
       return this.cachedRuntimes;
     }
@@ -539,7 +642,10 @@ export class JavaRuntimeService {
     return serverDir;
   }
 
-  async getServerJavaStatus(serverName: string): Promise<ServerJavaStatus> {
+  async getServerJavaStatus(
+    serverName: string,
+    forceRefresh = false,
+  ): Promise<ServerJavaStatus> {
     this.assertServerExists(serverName);
     const meta = await this.serverInstaller.getServerMeta(serverName);
     const gameVersion = String(meta?.gameVersion || '');
@@ -548,7 +654,10 @@ export class JavaRuntimeService {
       typeof meta?.javaPath === 'string' ? meta.javaPath.trim() : '';
 
     const req = getRequiredJavaForMc(gameVersion);
-    const runtimes = await this.listRuntimes();
+    const [runtimes, catalog] = await Promise.all([
+      this.listRuntimes(forceRefresh),
+      this.getAvailableCatalog(forceRefresh),
+    ]);
     const isModdedLegacy =
       req.maxMajor !== undefined &&
       MODDED_LOADERS.has(loader.toLowerCase());
@@ -637,7 +746,11 @@ export class JavaRuntimeService {
       compatible,
       warning,
       runtimes,
-      installableMajors: [...INSTALLABLE_MAJORS],
+      installableMajors: [...catalog.installableMajors],
+      ltsMajors: [...catalog.ltsMajors],
+      latestMajor: catalog.latestMajor,
+      latestLtsMajor: catalog.latestLtsMajor,
+      catalogSource: catalog.source,
     };
   }
 
@@ -678,8 +791,15 @@ export class JavaRuntimeService {
   }
 
   async installManagedJava(major: number): Promise<JavaRuntimeInfo> {
-    if (!INSTALLABLE_MAJORS.includes(major as 8 | 17 | 21)) {
-      throw new JavaRuntimeError('รองรับเฉพาะการติดตั้ง Java 8, 17, 21 เท่านั้น', 400);
+    if (!Number.isInteger(major) || major < 8 || major > 99) {
+      throw new JavaRuntimeError('เวอร์ชัน Java ที่ระบุไม่ถูกต้อง', 400);
+    }
+    const catalog = await this.getAvailableCatalog();
+    if (!catalog.installableMajors.includes(major)) {
+      throw new JavaRuntimeError(
+        `ไม่รองรับการติดตั้ง Java ${major} (รองรับ: ${catalog.installableMajors.join(', ')})`,
+        400,
+      );
     }
     if (this.installingMajors.has(major)) {
       throw new JavaRuntimeError(`กำลังติดตั้ง Java ${major} อยู่แล้ว`, 409);

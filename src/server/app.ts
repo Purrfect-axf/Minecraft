@@ -104,8 +104,10 @@ export interface DashboardRuntimeOptions {
   systemInfo?: SystemInfoProvider;
   rconClass?: RconConstructorLike;
   contentFetchFn?: typeof fetch;
+  modrinthApiToken?: string;
   curseforgeFetchFn?: typeof fetch;
   curseforgeApiKey?: string;
+  discordFetchFn?: typeof fetch;
   itemIconFetchFn?: typeof fetch;
   sampleIntervalMs?: number;
   externalScanIntervalMs?: number;
@@ -209,6 +211,7 @@ export function createDashboardRuntime(
   let installerRef: ServerInstaller;
   const discordService = new DiscordService({
     webhookUrl: config.discordWebhookUrl,
+    fetchFn: options.discordFetchFn,
     getServerIpPort: async (serverName) => {
       const pub = db.getServerNetworkConfig(serverName).publicAddress.trim();
       if (pub) return pub;
@@ -333,6 +336,7 @@ export function createDashboardRuntime(
   });
 
   const modrinthProvider = new ModrinthProvider({
+    apiToken: options.modrinthApiToken ?? config.modrinthApiToken ?? '',
     fetchFn: options.contentFetchFn,
   });
   const curseforgeProvider = new CurseForgeProvider({
@@ -666,6 +670,7 @@ export function createDashboardRuntime(
       processManager,
       discordService,
       curseforgeProvider,
+      modrinthProvider,
       nodeProxyService,
       discoveryService,
       fileService,

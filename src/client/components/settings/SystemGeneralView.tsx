@@ -26,11 +26,7 @@ export function SystemGeneralView({
   const [nodeName, setNodeName] = useState('');
   const [serversPath, setServersPath] = useState('');
   const [maxUploadMb, setMaxUploadMb] = useState('500');
-  const [webhookInput, setWebhookInput] = useState('');
-  const [curseforgeInput, setCurseforgeInput] = useState('');
-  const [showCurseforgeKey, setShowCurseforgeKey] = useState(false);
   const [saving, setSaving] = useState(false);
-  const [clearingKey, setClearingKey] = useState<'webhook' | 'curseforge' | null>(null);
 
   const [currentPassword, setCurrentPassword] = useState('');
   const [newPassword, setNewPassword] = useState('');
@@ -88,12 +84,6 @@ export function SystemGeneralView({
       serversPath: cleanPath,
       maxUploadMb: Math.round(uploadNum),
     };
-    if (webhookInput.trim()) {
-      payload.discordWebhookUrl = webhookInput.trim();
-    }
-    if (curseforgeInput.trim()) {
-      payload.curseforgeApiKey = curseforgeInput.trim();
-    }
 
     setSaving(true);
     try {
@@ -102,45 +92,11 @@ export function SystemGeneralView({
         payload,
       );
       applyLoadedSettings(res.settings);
-      setWebhookInput('');
-      setCurseforgeInput('');
       onToast('success', 'บันทึกการตั้งค่าระบบลงไฟล์ .env เรียบร้อยแล้ว');
     } catch (err) {
       onToast('error', (err as Error).message);
     } finally {
       setSaving(false);
-    }
-  };
-
-  const handleClearSecret = async (target: 'webhook' | 'curseforge') => {
-    const label =
-      target === 'webhook' ? 'Discord Webhook URL' : 'CurseForge API Key';
-    const ok = await onConfirm({
-      title: `ล้างค่า ${label}?`,
-      description: `ต้องการลบ ${label} ที่บันทึกไว้ออกจากเครื่องนี้ใช่หรือไม่?`,
-      confirmLabel: 'ล้างค่า',
-      variant: 'warning',
-    });
-    if (!ok.confirmed) return;
-
-    setClearingKey(target);
-    try {
-      const payload =
-        target === 'webhook'
-          ? { discordWebhookUrl: '' }
-          : { curseforgeApiKey: '' };
-      const res = await apiPut<{ settings: SystemSettingsInfo }>(
-        '/api/system/settings',
-        payload,
-      );
-      applyLoadedSettings(res.settings);
-      if (target === 'webhook') setWebhookInput('');
-      else setCurseforgeInput('');
-      onToast('info', `ล้างค่า ${label} แล้ว`);
-    } catch (err) {
-      onToast('error', (err as Error).message);
-    } finally {
-      setClearingKey(null);
     }
   };
 
@@ -344,100 +300,13 @@ export function SystemGeneralView({
             </span>
           </div>
 
-          <div className="grid grid-cols-1 md:grid-cols-2 gap-3 text-xs">
-            <div className="rounded-xl border border-slate-700/70 bg-slate-900/35 p-3 space-y-2">
-              <div className="flex items-center justify-between gap-2">
-                <span className="font-medium text-slate-200">
-                  Discord Webhook <span className="text-[11px] font-normal text-slate-400">(เว้นว่างได้)</span>
-                </span>
-                <span
-                  className={`px-2 py-0.5 rounded-full border text-[11px] font-medium ${
-                    settings?.discordWebhookConfigured
-                      ? 'bg-emerald-500/15 text-emerald-300 border-emerald-500/35'
-                      : 'bg-slate-800 text-slate-400 border-[var(--border-default)]'
-                  }`}
-                >
-                  {settings?.discordWebhookConfigured ? 'ตั้งแล้ว' : 'ยังไม่ตั้ง'}
-                </span>
-              </div>
-              {settings?.discordWebhookPreview ? (
-                <div className="font-mono text-[11px] text-slate-400 truncate">
-                  {settings.discordWebhookPreview}
-                </div>
-              ) : null}
-              <div className="flex items-center gap-1.5">
-                <input
-                  type="url"
-                  value={webhookInput}
-                  onChange={(e) => setWebhookInput(e.target.value)}
-                  placeholder="วาง URL ใหม่"
-                  className="field-input w-full font-mono text-xs"
-                />
-                {settings?.discordWebhookConfigured ? (
-                  <TactileButton
-                    type="button"
-                    className="btn btn-xs btn-danger shrink-0"
-                    disabled={clearingKey === 'webhook' || saving}
-                    onClick={() => void handleClearSecret('webhook')}
-                  >
-                    ล้าง
-                  </TactileButton>
-                ) : null}
-              </div>
-            </div>
-
-            <div className="rounded-xl border border-slate-700/70 bg-slate-900/35 p-3 space-y-2">
-              <div className="flex items-center justify-between gap-2">
-                <span className="font-medium text-slate-200">
-                  CurseForge Key <span className="text-[11px] font-normal text-slate-400">(เว้นว่างได้)</span>
-                </span>
-                <span
-                  className={`px-2 py-0.5 rounded-full border text-[11px] font-medium ${
-                    settings?.curseforgeApiKeyConfigured
-                      ? 'bg-emerald-500/15 text-emerald-300 border-emerald-500/35'
-                      : 'bg-slate-800 text-slate-400 border-[var(--border-default)]'
-                  }`}
-                >
-                  {settings?.curseforgeApiKeyConfigured ? 'ตั้งแล้ว' : 'ยังไม่ตั้ง'}
-                </span>
-              </div>
-              <div className="flex items-center gap-1.5">
-                <input
-                  type={showCurseforgeKey ? 'text' : 'password'}
-                  value={curseforgeInput}
-                  onChange={(e) => setCurseforgeInput(e.target.value)}
-                  placeholder="วาง API Key ใหม่"
-                  className="field-input w-full font-mono text-xs"
-                />
-                <TactileButton
-                  type="button"
-                  className="btn btn-xs btn-secondary shrink-0"
-                  aria-label="แสดงหรือซ่อน API Key"
-                  onClick={() => setShowCurseforgeKey((v) => !v)}
-                >
-                  {showCurseforgeKey ? <Icons.EyeOff size={14} /> : <Icons.Eye size={14} />}
-                </TactileButton>
-                {settings?.curseforgeApiKeyConfigured ? (
-                  <TactileButton
-                    type="button"
-                    className="btn btn-xs btn-danger shrink-0"
-                    disabled={clearingKey === 'curseforge' || saving}
-                    onClick={() => void handleClearSecret('curseforge')}
-                  >
-                    ล้าง
-                  </TactileButton>
-                ) : null}
-              </div>
-            </div>
-          </div>
-
           <div className="flex justify-end">
             <TactileButton
               type="submit"
               className="btn btn-primary"
               pending={saving}
               pendingText="กำลังบันทึก..."
-              disabled={loading || clearingKey !== null}
+              disabled={loading}
             >
               <Icons.Check size={16} />
               <span>บันทึก</span>

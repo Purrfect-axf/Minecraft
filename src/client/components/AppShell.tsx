@@ -61,6 +61,7 @@ const TAB_LABELS: Record<DashboardTabId, string> = {
 const SYSTEM_LABELS: Record<SystemSettingsSubTab, string> = {
   nodes: 'เครื่องเพื่อน',
   general: 'ตั้งค่าระบบ',
+  integrations: 'API & การเชื่อมต่อ',
   staff: 'ผู้ช่วย',
   update: 'อัปเดต',
   audit: 'ประวัติ',

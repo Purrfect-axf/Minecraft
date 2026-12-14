@@ -256,7 +256,8 @@ describe('Feature 3: Java Version Manager', () => {
     });
 
     // Unsupported major rejected
-    await expect(svc.installManagedJava(11)).rejects.toThrow();
+    await expect(svc.installManagedJava(99)).rejects.toThrow();
+    await expect(svc.installManagedJava(7)).rejects.toThrow();
 
     // Bad SHA-256 rejected
     checksumMode = 'bad';
@@ -284,6 +285,104 @@ describe('Feature 3: Java Version Manager', () => {
     expect(runtimes.some((r) => r.source === 'managed' && r.major === 21)).toBe(
       true,
     );
+  });
+
+  test('getAvailableCatalog loads Adoptium releases dynamically, installs latest Java (e.g. 27), and falls back offline', async () => {
+    const { serversDir, dataDir } = await makeTempWorkspace();
+    const serverPaths = new ServerPaths(serversDir);
+    const exeName = process.platform === 'win32' ? 'java.exe' : 'java';
+
+    const srvDir = path.join(serversDir, 'LatestSrv');
+    await fsp.mkdir(srvDir, { recursive: true });
+    await fsp.writeFile(
+      path.join(srvDir, '.panel-meta.json'),
+      JSON.stringify({ loader: 'paper', gameVersion: '1.21.4' }),
+    );
+
+    const zip = new AdmZip();
+    zip.addFile(`jdk-27.0.1+1-jre/bin/${exeName}`, Buffer.from('fake-jre-27'));
+    const zipBuffer = zip.toBuffer();
+    const sha256 = crypto.createHash('sha256').update(zipBuffer).digest('hex');
+
+    let catalogFails = false;
+    let catalogCalls = 0;
+
+    const mockFetch = (async (input: string | URL | Request) => {
+      const url = typeof input === 'string' ? input : input.toString();
+      if (url.includes('api.adoptium.net/v3/info/available_releases')) {
+        catalogCalls += 1;
+        if (catalogFails) {
+          throw new Error('offline');
+        }
+        return new Response(
+          JSON.stringify({
+            available_releases: [8, 11, 16, 17, 21, 25, 26, 27],
+            available_lts_releases: [8, 11, 17, 21, 25],
+            most_recent_feature_release: 27,
+            most_recent_lts: 25,
+          }),
+          { status: 200, headers: { 'Content-Type': 'application/json' } },
+        );
+      }
+      if (url.includes('api.adoptium.net/v3/assets/latest/27/hotspot')) {
+        return new Response(
+          JSON.stringify([
+            {
+              binary: {
+                package: {
+                  name: 'OpenJDK27U-jre_x64.zip',
+                  link: 'https://github.com/adoptium/temurin27-binaries/releases/download/jdk-27/OpenJDK27U-jre_x64.zip',
+                  checksum: sha256,
+                },
+              },
+            },
+          ]),
+          { status: 200, headers: { 'Content-Type': 'application/json' } },
+        );
+      }
+      if (url.startsWith('https://github.com/adoptium/temurin27-binaries/')) {
+        return new Response(new Uint8Array(zipBuffer), { status: 200 });
+      }
+      return new Response('Not Found', { status: 404 });
+    }) as unknown as typeof fetch;
+
+    const svc = new JavaRuntimeService({
+      dataDir,
+      serverPaths,
+      serverInstaller: {
+        getServerMeta: async () => ({ loader: 'paper', gameVersion: '1.21.4' }),
+      } as unknown as ServerInstaller,
+      fetchFn: mockFetch,
+      probeJavaFn: async () => 'openjdk version "27.0.1"',
+      systemSearchRoots: [],
+      includePathJava: false,
+    });
+
+    const status = await svc.getServerJavaStatus('LatestSrv');
+    expect(status.catalogSource).toBe('adoptium');
+    expect(status.installableMajors).toEqual([8, 11, 16, 17, 21, 25, 26, 27]);
+    expect(status.ltsMajors).toEqual([8, 11, 17, 21, 25]);
+    expect(status.latestMajor).toBe(27);
+    expect(status.latestLtsMajor).toBe(25);
+    expect(catalogCalls).toBe(1);
+
+    // Cached on second read
+    await svc.getAvailableCatalog();
+    expect(catalogCalls).toBe(1);
+
+    // Install latest non-LTS version (27)
+    const installed27 = await svc.installManagedJava(27);
+    expect(installed27.major).toBe(27);
+    expect(installed27.source).toBe('managed');
+    expect(fs.existsSync(installed27.path)).toBe(true);
+
+    // Offline fallback on force refresh
+    catalogFails = true;
+    const fallbackStatus = await svc.getServerJavaStatus('LatestSrv', true);
+    expect(fallbackStatus.catalogSource).toBe('fallback');
+    expect(fallbackStatus.installableMajors).toEqual([8, 11, 16, 17, 21, 25]);
+    expect(fallbackStatus.latestMajor).toBe(25);
+    expect(fallbackStatus.ltsMajors).toEqual([8, 11, 17, 21, 25]);
   });
 
   test('ProcessManager uses resolved Java path for direct Java and sets PATH/JAVA_HOME for run.bat', async () => {

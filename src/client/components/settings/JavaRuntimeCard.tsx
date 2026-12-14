@@ -30,22 +30,28 @@ export function JavaRuntimeCard({
   const [saving, setSaving] = useState(false);
   const [installingMajor, setInstallingMajor] = useState<number | null>(null);
   const [selectedPath, setSelectedPath] = useState('');
+  const [otherMajorInput, setOtherMajorInput] = useState('');
   const [javaPickerOpen, setJavaPickerOpen] = useState(false);
 
-  const loadStatus = useCallback(async () => {
-    setLoading(true);
-    try {
-      const res = await apiGet<ServerJavaStatus & { success?: boolean }>(
-        `/api/servers/${encodeURIComponent(serverName)}/java/status`,
-      );
-      setStatus(res);
-      setSelectedPath(res.configuredJavaPath || '');
-    } catch {
-      // Non-fatal if metadata is unavailable
-    } finally {
-      setLoading(false);
-    }
-  }, [serverName]);
+  const loadStatus = useCallback(
+    async (refresh = false) => {
+      setLoading(true);
+      try {
+        const res = await apiGet<ServerJavaStatus & { success?: boolean }>(
+          `/api/servers/${encodeURIComponent(serverName)}/java/status${
+            refresh ? '?refresh=true' : ''
+          }`,
+        );
+        setStatus(res);
+        setSelectedPath(res.configuredJavaPath || '');
+      } catch {
+        // Non-fatal if metadata is unavailable
+      } finally {
+        setLoading(false);
+      }
+    },
+    [serverName],
+  );
 
   useEffect(() => {
     void loadStatus();
@@ -66,8 +72,8 @@ export function JavaRuntimeCard({
     setScanning(true);
     try {
       await apiGet('/api/java/runtimes?refresh=true');
-      await loadStatus();
-      onToast('success', 'สแกนรายการ Java ในเครื่องแล้ว');
+      await loadStatus(true);
+      onToast('success', 'สแกนรายการ Java ในเครื่องและอัปเดตรุ่น Adoptium แล้ว');
     } catch (err) {
       onToast('error', (err as Error).message);
     } finally {
@@ -142,8 +148,39 @@ export function JavaRuntimeCard({
   const isInstalling = installingMajor !== null || javaJobActive;
 
   const recommended = status?.recommendedMajor ?? 21;
-  const installableMajors = status?.installableMajors ?? [8, 17, 21];
+  const installableMajors = status?.installableMajors ?? [8, 11, 16, 17, 21, 25];
+  const ltsMajorsSet = new Set(
+    status?.ltsMajors && status.ltsMajors.length > 0
+      ? status.ltsMajors
+      : [8, 11, 17, 21, 25],
+  );
+  const latestMajor =
+    status?.latestMajor ??
+    (installableMajors.length > 0 ? Math.max(...installableMajors) : 25);
   const canAutoInstallRecommended = installableMajors.includes(recommended);
+
+  const quickMajorSet = new Set<number>();
+  for (const m of [8, 17, 21, 25]) {
+    if (installableMajors.includes(m)) quickMajorSet.add(m);
+  }
+  if (installableMajors.includes(latestMajor)) {
+    quickMajorSet.add(latestMajor);
+  }
+  if (quickMajorSet.size === 0) {
+    for (const m of installableMajors.slice(0, 4)) quickMajorSet.add(m);
+  }
+  const quickMajors = [...quickMajorSet].sort((a, b) => a - b);
+  const otherMajors = installableMajors
+    .filter((m) => !quickMajorSet.has(m))
+    .sort((a, b) => a - b);
+
+  const selectedOtherMajor = Number(otherMajorInput);
+  const hasValidOtherMajor =
+    Number.isInteger(selectedOtherMajor) &&
+    otherMajors.includes(selectedOtherMajor);
+  const showNonLtsNote =
+    !ltsMajorsSet.has(latestMajor) ||
+    (hasValidOtherMajor && !ltsMajorsSet.has(selectedOtherMajor));
 
   const hasManagedMajor = (major: number) =>
     Boolean(
@@ -338,34 +375,108 @@ export function JavaRuntimeCard({
         </div>
       ) : null}
 
-      {/* Compact LTS install buttons */}
+      {/* Install Java (LTS + Latest + Other versions) */}
       {canManageServers ? (
-        <div className="flex flex-wrap items-center gap-2 pt-1 border-t border-[var(--border-subtle)] text-xs">
-          <span className="text-[var(--text-muted)]">ติดตั้งเพิ่ม (Adoptium):</span>
-          {installableMajors.map((major) => {
-            const managed = hasManagedMajor(major);
-            const available = hasAnyMajor(major);
-            return (
-              <TactileButton
-                key={major}
-                type="button"
-                className={`btn btn-xs ${
-                  managed ? 'btn-secondary' : 'btn-secondary'
-                }`}
-                pending={installingMajor === major}
-                pendingText={`กำลังลง ${major}...`}
-                disabled={isInstalling}
-                onClick={() => void handleInstallJava(major)}
+        <div className="space-y-2.5 pt-2 border-t border-[var(--border-subtle)] text-xs">
+          <div className="flex flex-wrap items-center gap-2">
+            <span className="text-[var(--text-muted)]">
+              ติดตั้งเพิ่ม (Adoptium):
+            </span>
+            {quickMajors.map((major) => {
+              const managed = hasManagedMajor(major);
+              const available = hasAnyMajor(major);
+              const isLatest = major === latestMajor;
+              const isLts = ltsMajorsSet.has(major);
+              const badgeText =
+                isLatest && !isLts
+                  ? 'ล่าสุด'
+                  : isLatest && isLts
+                    ? 'LTS ล่าสุด'
+                    : isLts
+                      ? 'LTS'
+                      : '';
+              return (
+                <TactileButton
+                  key={major}
+                  type="button"
+                  className="btn btn-xs btn-secondary"
+                  pending={installingMajor === major}
+                  pendingText={`กำลังลง ${major}...`}
+                  disabled={isInstalling}
+                  onClick={() => void handleInstallJava(major)}
+                >
+                  {managed || available ? (
+                    <Icons.Check size={12} className="text-emerald-400" />
+                  ) : (
+                    <Icons.Download size={12} />
+                  )}
+                  <span>
+                    Java {major}
+                    {badgeText ? ` · ${badgeText}` : ''}
+                  </span>
+                </TactileButton>
+              );
+            })}
+          </div>
+
+          {otherMajors.length > 0 ? (
+            <div className="flex flex-wrap items-center gap-2">
+              <select
+                aria-label="เลือกเวอร์ชัน Java อื่นเพิ่มเติม"
+                className="input text-xs py-1.5 w-auto min-w-[200px]"
+                disabled={isInstalling || loading}
+                value={otherMajorInput}
+                onChange={(e) => setOtherMajorInput(e.target.value)}
               >
-                {managed || available ? (
-                  <Icons.Check size={12} className="text-emerald-400" />
-                ) : (
-                  <Icons.Download size={12} />
-                )}
-                <span>Java {major}</span>
+                <option value="">เวอร์ชันอื่นทั้งหมด ({otherMajors.length} รุ่น)...</option>
+                {otherMajors.map((major) => {
+                  const isLts = ltsMajorsSet.has(major);
+                  const available = hasAnyMajor(major);
+                  return (
+                    <option key={major} value={String(major)}>
+                      Java {major}
+                      {isLts ? ' (LTS)' : ''}
+                      {available ? ' — มีในเครื่องแล้ว' : ''}
+                    </option>
+                  );
+                })}
+              </select>
+              <TactileButton
+                type="button"
+                className="btn btn-xs btn-secondary shrink-0"
+                pending={
+                  hasValidOtherMajor && installingMajor === selectedOtherMajor
+                }
+                pendingText={`กำลังลง ${selectedOtherMajor}...`}
+                disabled={isInstalling || !hasValidOtherMajor}
+                onClick={() => {
+                  if (hasValidOtherMajor) {
+                    void handleInstallJava(selectedOtherMajor);
+                  }
+                }}
+              >
+                <Icons.Download size={12} />
+                <span>ติดตั้งรุ่นที่เลือก</span>
               </TactileButton>
-            );
-          })}
+            </div>
+          ) : null}
+
+          {showNonLtsNote || status?.catalogSource === 'fallback' ? (
+            <div className="text-[11px] text-[var(--text-muted)] space-y-0.5">
+              {showNonLtsNote ? (
+                <div>
+                  * รุ่นล่าสุด (Non-LTS) เหมาะสำหรับทดสอบหรือเซิร์ฟรุ่นใหม่มาก —
+                  Mod/Plugin เก่าบางตัวอาจยังไม่รองรับ
+                </div>
+              ) : null}
+              {status?.catalogSource === 'fallback' ? (
+                <div>
+                  * แสดงรายการสำรอง (เชื่อมต่อ Adoptium ไม่ได้ชั่วคราว —
+                  กดสแกนใหม่เมื่อต่อเน็ตเพื่อดึงรุ่นล่าสุด)
+                </div>
+              ) : null}
+            </div>
+          ) : null}
         </div>
       ) : null}
 

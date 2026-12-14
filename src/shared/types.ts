@@ -792,6 +792,10 @@ export interface ServerJavaStatus {
   warning: string | null;
   runtimes: JavaRuntimeInfo[];
   installableMajors: number[];
+  ltsMajors?: number[];
+  latestMajor?: number;
+  latestLtsMajor?: number;
+  catalogSource?: 'adoptium' | 'fallback';
 }
 
 export interface ServerNetworkStatus {
@@ -984,12 +988,23 @@ export interface SystemSettingsInfo {
   discordWebhookConfigured: boolean;
   discordWebhookPreview: string | null;
   curseforgeApiKeyConfigured: boolean;
+  modrinthApiTokenConfigured: boolean;
   compiledBinary: boolean;
   machineId: string;
   radminIp: string | null;
   lanIp: string;
   discoveryEnabled: boolean;
   discoveryPort: number;
+}
+
+export type SystemIntegrationProvider = 'curseforge' | 'modrinth' | 'discord';
+
+export interface IntegrationTestResult {
+  ok: boolean;
+  provider: SystemIntegrationProvider;
+  message: string;
+  detail?: string | null;
+  httpStatus?: number | null;
 }
 
 export interface HostFsEntry {

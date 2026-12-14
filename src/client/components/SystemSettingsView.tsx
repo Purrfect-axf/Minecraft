@@ -17,10 +17,12 @@ import { DashboardUpdateView } from './settings/DashboardUpdateView.tsx';
 import { RemoteNodesView } from './settings/RemoteNodesView.tsx';
 import { StaffUsersView } from './settings/StaffUsersView.tsx';
 import { SystemGeneralView } from './settings/SystemGeneralView.tsx';
+import { SystemIntegrationsView } from './settings/SystemIntegrationsView.tsx';
 
 export type SystemSettingsSubTab =
   | 'nodes'
   | 'general'
+  | 'integrations'
   | 'staff'
   | 'update'
   | 'audit';
@@ -101,6 +103,11 @@ export function SystemSettingsView({
         desktopLabel: 'เครื่องนี้',
         mobileLabel: 'เครื่องนี้',
       });
+      list.push({
+        id: 'integrations',
+        desktopLabel: 'API & การเชื่อมต่อ',
+        mobileLabel: 'API',
+      });
     }
     if (canManageUsers) {
       list.push({
@@ -135,6 +142,7 @@ export function SystemSettingsView({
   const subTabBtnRefs = useRef<Record<SystemSettingsSubTab, HTMLButtonElement | null>>({
     nodes: null,
     general: null,
+    integrations: null,
     staff: null,
     update: null,
     audit: null,
@@ -251,6 +259,13 @@ export function SystemSettingsView({
         />
       ) : subTab === 'general' && isOwner ? (
         <SystemGeneralView
+          activeNodeId={activeNodeId}
+          onSelectNode={onSelectNode}
+          onConfirm={onConfirm}
+          onToast={onToast}
+        />
+      ) : subTab === 'integrations' && isOwner ? (
+        <SystemIntegrationsView
           activeNodeId={activeNodeId}
           onSelectNode={onSelectNode}
           onConfirm={onConfirm}

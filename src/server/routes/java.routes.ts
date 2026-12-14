@@ -31,6 +31,19 @@ export function createJavaRoutes({
     }
   });
 
+  router.get('/java/catalog', async (c) => {
+    const refresh = c.req.query('refresh') === 'true';
+    try {
+      const catalog = await javaRuntimeService.getAvailableCatalog(refresh);
+      return c.json({ success: true, ...catalog });
+    } catch (e) {
+      return c.json(
+        { success: false, error: (e as Error).message },
+        getErrorStatus(e, 500),
+      );
+    }
+  });
+
   router.post(
     '/java/install',
     requireRole('owner', 'admin'),
@@ -55,8 +68,12 @@ export function createJavaRoutes({
 
   router.get('/servers/:name/java/status', async (c) => {
     const serverName = c.req.param('name');
+    const refresh = c.req.query('refresh') === 'true';
     try {
-      const status = await javaRuntimeService.getServerJavaStatus(serverName);
+      const status = await javaRuntimeService.getServerJavaStatus(
+        serverName,
+        refresh,
+      );
       return c.json({ success: true, ...status });
     } catch (e) {
       return c.json(

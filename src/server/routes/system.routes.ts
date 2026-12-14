@@ -3,13 +3,17 @@ import os from 'node:os';
 import path from 'node:path';
 import type { Context } from 'hono';
 import { Hono } from 'hono';
-import type { SystemSettingsInfo } from '../../shared/types.ts';
+import type {
+  SystemIntegrationProvider,
+  SystemSettingsInfo,
+} from '../../shared/types.ts';
 import { type DashboardConfig, saveEnvValues } from '../config.ts';
 import type { DashboardDatabase } from '../db/sqlite.ts';
 import { getPreferredLanIp, getRadminIp } from '../lib/fs-utils.ts';
 import type { ServerPaths } from '../lib/server-paths.ts';
 import { requireRole, type SecurityManager } from '../middleware/auth.ts';
 import type { CurseForgeProvider } from '../services/content-providers/curseforge-provider.ts';
+import type { ModrinthProvider } from '../services/content-providers/modrinth-provider.ts';
 import type { DiscoveryService } from '../services/discovery-service.ts';
 import type { DiscordService } from '../services/discord-service.ts';
 import type { FileService } from '../services/file-service.ts';
@@ -82,6 +86,7 @@ export function createSystemRoutes({
   processManager,
   discordService,
   curseforgeProvider,
+  modrinthProvider,
   nodeProxyService,
   discoveryService,
   fileService,
@@ -101,6 +106,7 @@ export function createSystemRoutes({
   processManager: ProcessManager;
   discordService: DiscordService;
   curseforgeProvider: CurseForgeProvider;
+  modrinthProvider?: ModrinthProvider;
   nodeProxyService: NodeProxyService;
   discoveryService?: DiscoveryService;
   fileService?: FileService;
@@ -121,6 +127,7 @@ export function createSystemRoutes({
     discordWebhookConfigured: Boolean(config.discordWebhookUrl),
     discordWebhookPreview: maskDiscordWebhook(config.discordWebhookUrl),
     curseforgeApiKeyConfigured: Boolean(config.curseforgeApiKey),
+    modrinthApiTokenConfigured: Boolean(config.modrinthApiToken),
     compiledBinary: Boolean(config.compiledBinary),
     machineId: nodeProxyService.getOrCreateMachineId(),
     radminIp: getRadminIp(),
@@ -171,6 +178,7 @@ export function createSystemRoutes({
       serversPath?: unknown;
       discordWebhookUrl?: unknown;
       curseforgeApiKey?: unknown;
+      modrinthApiToken?: unknown;
       maxUploadMb?: unknown;
     }>(c);
 
@@ -277,6 +285,26 @@ export function createSystemRoutes({
       changedFields.push('curseforgeApiKey');
     }
 
+    let nextModrinthToken: string | undefined;
+    if (body.modrinthApiToken !== undefined) {
+      if (typeof body.modrinthApiToken !== 'string') {
+        return c.json(
+          { success: false, error: 'รูปแบบ Modrinth API Token ไม่ถูกต้อง' },
+          400,
+        );
+      }
+      const cleanToken = body.modrinthApiToken.trim();
+      if (/[\r\n\0\x00-\x1f\x7f]/.test(cleanToken) || cleanToken.length > 512) {
+        return c.json(
+          { success: false, error: 'Modrinth API Token ไม่ถูกต้อง' },
+          400,
+        );
+      }
+      nextModrinthToken = cleanToken;
+      envUpdates.MODRINTH_API_TOKEN = cleanToken;
+      changedFields.push('modrinthApiToken');
+    }
+
     let nextMaxUploadMb: number | undefined;
     if (body.maxUploadMb !== undefined) {
       const num = Number(body.maxUploadMb);
@@ -326,6 +354,10 @@ export function createSystemRoutes({
       config.curseforgeApiKey = nextCurseForgeKey;
       curseforgeProvider.setApiKey(nextCurseForgeKey);
     }
+    if (nextModrinthToken !== undefined) {
+      config.modrinthApiToken = nextModrinthToken;
+      modrinthProvider?.setApiToken(nextModrinthToken);
+    }
     if (nextMaxUploadMb !== undefined) {
       const nextBytes = Math.floor(nextMaxUploadMb * 1024 * 1024);
       config.maxUploadMb = nextMaxUploadMb;
@@ -342,12 +374,107 @@ export function createSystemRoutes({
       maxUploadMb: config.maxUploadMb,
       discordWebhookConfigured: Boolean(config.discordWebhookUrl),
       curseforgeApiKeyConfigured: Boolean(config.curseforgeApiKey),
+      modrinthApiTokenConfigured: Boolean(config.modrinthApiToken),
     });
 
     return c.json({
       success: true,
       settings: buildSettingsInfo(c),
     });
+  });
+
+  router.post('/system/integrations/test', requireRole('owner'), async (c) => {
+    const body = await readJsonBody<{
+      provider?: unknown;
+      value?: unknown;
+      sendTestMessage?: unknown;
+    }>(c);
+
+    const rawProvider = String(body.provider || '').trim().toLowerCase();
+    if (
+      rawProvider !== 'curseforge' &&
+      rawProvider !== 'modrinth' &&
+      rawProvider !== 'discord'
+    ) {
+      return c.json(
+        {
+          success: false,
+          error: 'รองรับเฉพาะการทดสอบ curseforge, modrinth หรือ discord เท่านั้น',
+        },
+        400,
+      );
+    }
+    const provider = rawProvider as SystemIntegrationProvider;
+
+    let overrideValue: string | undefined;
+    if (body.value !== undefined && body.value !== null) {
+      if (typeof body.value !== 'string') {
+        return c.json(
+          { success: false, error: 'รูปแบบค่าที่จะทดสอบไม่ถูกต้อง' },
+          400,
+        );
+      }
+      const trimmed = body.value.trim();
+      if (trimmed.length > 0) {
+        if (/[\r\n\0\x00-\x1f\x7f]/.test(trimmed) || trimmed.length > 512) {
+          return c.json(
+            { success: false, error: 'ค่าที่จะทดสอบมีอักขระหรือความยาวไม่ถูกต้อง' },
+            400,
+          );
+        }
+        overrideValue = trimmed;
+      }
+    }
+
+    if (provider === 'discord') {
+      const targetUrl =
+        overrideValue !== undefined
+          ? overrideValue
+          : String(config.discordWebhookUrl || '').trim();
+      if (targetUrl) {
+        try {
+          validateDiscordWebhookUrl(targetUrl);
+        } catch (err) {
+          return c.json(
+            { success: false, error: (err as Error).message },
+            400,
+          );
+        }
+      }
+      const sendTestMessage = body.sendTestMessage === true;
+      const result = await discordService.testWebhook(
+        overrideValue,
+        sendTestMessage,
+      );
+      recordAudit(db, c, 'system.integration_test', null, {
+        provider,
+        ok: result.ok,
+        sendTestMessage,
+      });
+      return c.json({ success: true, result });
+    }
+
+    if (provider === 'curseforge') {
+      const result = await curseforgeProvider.testApiKey(overrideValue);
+      recordAudit(db, c, 'system.integration_test', null, {
+        provider,
+        ok: result.ok,
+      });
+      return c.json({ success: true, result });
+    }
+
+    if (!modrinthProvider) {
+      return c.json(
+        { success: false, error: 'ModrinthProvider ยังไม่พร้อมใช้งาน' },
+        500,
+      );
+    }
+    const result = await modrinthProvider.testToken(overrideValue);
+    recordAudit(db, c, 'system.integration_test', null, {
+      provider,
+      ok: result.ok,
+    });
+    return c.json({ success: true, result });
   });
 
   router.post('/system/password', requireRole('owner'), async (c) => {

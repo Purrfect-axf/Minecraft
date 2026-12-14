@@ -38,6 +38,7 @@ export interface DashboardConfig {
   maxUploadBytes: number;
   discordWebhookUrl: string;
   curseforgeApiKey?: string;
+  modrinthApiToken?: string;
   remoteNodeToken?: string;
   allowedOrigins?: string[];
   appRoot?: string;
@@ -84,6 +85,7 @@ export interface ConfigOverrides {
   maxUploadMb?: number;
   discordWebhookUrl?: string;
   curseforgeApiKey?: string;
+  modrinthApiToken?: string;
   remoteNodeToken?: string;
   allowedOrigins?: string[];
 }
@@ -320,6 +322,10 @@ export function createConfig(
     overrides.curseforgeApiKey ?? readEnv('CURSEFORGE_API_KEY') ?? '',
   ).trim();
 
+  const modrinthApiToken = String(
+    overrides.modrinthApiToken ?? readEnv('MODRINTH_API_TOKEN') ?? '',
+  ).trim();
+
   const remoteNodeToken = String(
     overrides.remoteNodeToken ?? readEnv('REMOTE_NODE_TOKEN') ?? '',
   ).trim();
@@ -367,6 +373,7 @@ export function createConfig(
     maxUploadBytes: Math.floor(maxUploadMb * 1024 * 1024),
     discordWebhookUrl,
     curseforgeApiKey,
+    modrinthApiToken,
     remoteNodeToken,
     allowedOrigins: Array.isArray(overrides.allowedOrigins)
       ? overrides.allowedOrigins

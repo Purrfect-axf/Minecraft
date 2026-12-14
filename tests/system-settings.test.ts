@@ -8,7 +8,10 @@ import { type DashboardConfig, loadEnvFile } from '../src/server/config.ts';
 import { hashPassword } from '../src/server/middleware/auth.ts';
 import type { RconConstructorLike } from '../src/server/services/rcon-service.ts';
 import type { WsClientData } from '../src/server/services/ws-hub.ts';
-import type { SystemSettingsInfo } from '../src/shared/types.ts';
+import type {
+  IntegrationTestResult,
+  SystemSettingsInfo,
+} from '../src/shared/types.ts';
 
 interface Fixture {
   server: Server<WsClientData>;
@@ -45,7 +48,9 @@ const FAKE_SYSINFO = {
 describe('System Settings & Password Change API', () => {
   const fixtures: Fixture[] = [];
 
-  async function startFixture(): Promise<Fixture> {
+  async function startFixture(
+    extraOptions: Partial<Parameters<typeof createDashboardRuntime>[1]> = {},
+  ): Promise<Fixture> {
     const tempRoot = await fsp.mkdtemp(path.join(os.tmpdir(), 'mc-v2-sys-'));
     const serversPath = path.join(tempRoot, 'servers');
     const dataDir = path.join(tempRoot, 'data');
@@ -95,6 +100,7 @@ describe('System Settings & Password Change API', () => {
       externalScanIntervalMs: 0,
       wsBatchIntervalMs: 10,
       schedulerTickIntervalMs: 0,
+      ...extraOptions,
     });
 
     const server = Bun.serve<WsClientData>({
@@ -400,5 +406,235 @@ describe('System Settings & Password Change API', () => {
     const auditText = JSON.stringify(auditLogs[0]);
     expect(auditText).not.toContain('initial-pass-123');
     expect(auditText).not.toContain('new-owner-pass-999');
+  });
+
+  test('MODRINTH_API_TOKEN persists safely, only sends Authorization to api.modrinth.com, and POST /api/system/integrations/test verifies all 3 providers', async () => {
+    const modrinthAuthSeen: Array<{ url: string; auth: string | null }> = [];
+    const discordMethodsSeen: string[] = [];
+
+    const mockModrinthFetch = (async (
+      input: string | URL | Request,
+      init?: RequestInit,
+    ) => {
+      const url = typeof input === 'string' ? input : input.toString();
+      const headers = new Headers(init?.headers);
+      modrinthAuthSeen.push({ url, auth: headers.get('authorization') });
+
+      if (url.endsWith('/user')) {
+        if (headers.get('authorization') === 'mrp_valid_token_999') {
+          return new Response(
+            JSON.stringify({ username: 'purrfect_dev', name: 'Purrfect' }),
+            { status: 200, headers: { 'Content-Type': 'application/json' } },
+          );
+        }
+        return new Response(JSON.stringify({ error: 'unauthorized' }), {
+          status: 401,
+          headers: { 'Content-Type': 'application/json' },
+        });
+      }
+      if (url.startsWith('https://cdn.modrinth.com/')) {
+        return new Response(new Uint8Array([1, 2, 3]), { status: 200 });
+      }
+      return new Response(JSON.stringify({ hits: [], total_hits: 0 }), {
+        status: 200,
+        headers: { 'Content-Type': 'application/json' },
+      });
+    }) as unknown as typeof fetch;
+
+    const mockCurseforgeFetch = (async (
+      input: string | URL | Request,
+      init?: RequestInit,
+    ) => {
+      const url = typeof input === 'string' ? input : input.toString();
+      const headers = new Headers(init?.headers);
+      if (url.endsWith('/games/432')) {
+        const key = headers.get('x-api-key');
+        if (key === '$2a$10$secretCurseForgeKeyExample12345') {
+          return new Response(
+            JSON.stringify({ data: { id: 432, name: 'Minecraft' } }),
+            { status: 200, headers: { 'Content-Type': 'application/json' } },
+          );
+        }
+        return new Response('Forbidden', { status: 403 });
+      }
+      return new Response('Not Found', { status: 404 });
+    }) as unknown as typeof fetch;
+
+    const mockDiscordFetch = (async (
+      _input: string | URL | Request,
+      init?: RequestInit,
+    ) => {
+      const method = String(init?.method || 'GET').toUpperCase();
+      discordMethodsSeen.push(method);
+      if (method === 'GET') {
+        return new Response(
+          JSON.stringify({ name: 'Server Alerts', channel_id: '555666777' }),
+          { status: 200, headers: { 'Content-Type': 'application/json' } },
+        );
+      }
+      return new Response(JSON.stringify({ id: 'msg-1' }), {
+        status: 200,
+        headers: { 'Content-Type': 'application/json' },
+      });
+    }) as unknown as typeof fetch;
+
+    const f = await startFixture({
+      contentFetchFn: mockModrinthFetch,
+      curseforgeFetchFn: mockCurseforgeFetch,
+      discordFetchFn: mockDiscordFetch,
+    });
+    const ownerCookie = await loginCookie(f.baseUrl, 'initial-pass-123');
+
+    // Save Modrinth token via PUT /api/system/settings
+    const putRes = await fetch(`${f.baseUrl}/api/system/settings`, {
+      method: 'PUT',
+      headers: { Cookie: ownerCookie, 'Content-Type': 'application/json' },
+      body: JSON.stringify({ modrinthApiToken: 'mrp_valid_token_999' }),
+    });
+    expect(putRes.status).toBe(200);
+    const putText = await putRes.text();
+    expect(putText).not.toContain('mrp_valid_token_999');
+    const putJson = JSON.parse(putText) as { settings: SystemSettingsInfo };
+    expect(putJson.settings.modrinthApiTokenConfigured).toBe(true);
+    expect(
+      loadEnvFile(f.envPath, { mutateProcessEnv: false }).MODRINTH_API_TOKEN,
+    ).toBe('mrp_valid_token_999');
+
+    // ModrinthProvider sends Authorization only to api.modrinth.com, never to cdn.modrinth.com
+    await f.runtime.services.modrinthProvider.search({ query: 'sodium' });
+    await f.runtime.services.modrinthProvider.downloadFile(
+      'https://cdn.modrinth.com/data/test/test.jar',
+    );
+    const apiCall = modrinthAuthSeen.find((c) =>
+      c.url.startsWith('https://api.modrinth.com/'),
+    );
+    const cdnCall = modrinthAuthSeen.find((c) =>
+      c.url.startsWith('https://cdn.modrinth.com/'),
+    );
+    expect(apiCall?.auth).toBe('mrp_valid_token_999');
+    expect(cdnCall?.auth).toBeNull();
+
+    // Test CurseForge saved key (ok) and invalid draft override (not ok)
+    const cfOkRes = await fetch(`${f.baseUrl}/api/system/integrations/test`, {
+      method: 'POST',
+      headers: { Cookie: ownerCookie, 'Content-Type': 'application/json' },
+      body: JSON.stringify({ provider: 'curseforge' }),
+    });
+    expect(cfOkRes.status).toBe(200);
+    const cfOk = (await cfOkRes.json()) as { result: IntegrationTestResult };
+    expect(cfOk.result.ok).toBe(true);
+    expect(cfOk.result.detail).toContain('Minecraft');
+
+    const cfBadRes = await fetch(`${f.baseUrl}/api/system/integrations/test`, {
+      method: 'POST',
+      headers: { Cookie: ownerCookie, 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        provider: 'curseforge',
+        value: '$2a$10$wrongKeyShouldFail403',
+      }),
+    });
+    expect(cfBadRes.status).toBe(200);
+    const cfBad = (await cfBadRes.json()) as { result: IntegrationTestResult };
+    expect(cfBad.result.ok).toBe(false);
+    expect(cfBad.result.httpStatus).toBe(403);
+
+    // Test Modrinth saved token (ok) and bad draft token (401)
+    const mrOkRes = await fetch(`${f.baseUrl}/api/system/integrations/test`, {
+      method: 'POST',
+      headers: { Cookie: ownerCookie, 'Content-Type': 'application/json' },
+      body: JSON.stringify({ provider: 'modrinth' }),
+    });
+    expect(mrOkRes.status).toBe(200);
+    const mrOk = (await mrOkRes.json()) as { result: IntegrationTestResult };
+    expect(mrOk.result.ok).toBe(true);
+    expect(mrOk.result.message).toContain('purrfect_dev');
+
+    const mrBadRes = await fetch(`${f.baseUrl}/api/system/integrations/test`, {
+      method: 'POST',
+      headers: { Cookie: ownerCookie, 'Content-Type': 'application/json' },
+      body: JSON.stringify({ provider: 'modrinth', value: 'mrp_invalid_000' }),
+    });
+    const mrBad = (await mrBadRes.json()) as { result: IntegrationTestResult };
+    expect(mrBad.result.ok).toBe(false);
+    expect(mrBad.result.httpStatus).toBe(401);
+
+    // Test Discord default GET (non-intrusive) vs sendTestMessage POST
+    const dcGetRes = await fetch(`${f.baseUrl}/api/system/integrations/test`, {
+      method: 'POST',
+      headers: { Cookie: ownerCookie, 'Content-Type': 'application/json' },
+      body: JSON.stringify({ provider: 'discord' }),
+    });
+    expect(dcGetRes.status).toBe(200);
+    const dcGet = (await dcGetRes.json()) as { result: IntegrationTestResult };
+    expect(dcGet.result.ok).toBe(true);
+    expect(dcGet.result.message).toContain('Server Alerts');
+
+    const dcPostRes = await fetch(`${f.baseUrl}/api/system/integrations/test`, {
+      method: 'POST',
+      headers: { Cookie: ownerCookie, 'Content-Type': 'application/json' },
+      body: JSON.stringify({ provider: 'discord', sendTestMessage: true }),
+    });
+    expect(dcPostRes.status).toBe(200);
+    const dcPost = (await dcPostRes.json()) as {
+      result: IntegrationTestResult;
+    };
+    expect(dcPost.result.ok).toBe(true);
+    expect(discordMethodsSeen).toEqual(['GET', 'POST']);
+
+    // SSRF guard on Discord test endpoint -> 400
+    const badDiscordTest = await fetch(
+      `${f.baseUrl}/api/system/integrations/test`,
+      {
+        method: 'POST',
+        headers: { Cookie: ownerCookie, 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          provider: 'discord',
+          value: 'https://evil.example.com/api/webhooks/1/2',
+        }),
+      },
+    );
+    expect(badDiscordTest.status).toBe(400);
+
+    // RBAC: non-owner blocked with 403
+    f.runtime.services.db.createDashboardUser({
+      username: 'staffadmin',
+      passwordHash: hashPassword('staff-pass-123'),
+      role: 'admin',
+    });
+    const staffCookie = await loginCookie(
+      f.baseUrl,
+      'staff-pass-123',
+      'staffadmin',
+    );
+    const forbiddenTest = await fetch(
+      `${f.baseUrl}/api/system/integrations/test`,
+      {
+        method: 'POST',
+        headers: { Cookie: staffCookie, 'Content-Type': 'application/json' },
+        body: JSON.stringify({ provider: 'curseforge' }),
+      },
+    );
+    expect(forbiddenTest.status).toBe(403);
+
+    // Audit log never leaks secrets
+    const audits = JSON.stringify(
+      f.runtime.services.db.queryAuditLogs({ limit: 20 }),
+    );
+    expect(audits).not.toContain('mrp_valid_token_999');
+    expect(audits).not.toContain('wrongKeyShouldFail403');
+    expect(audits).not.toContain('super-secret-webhook-token-xyz');
+
+    // Clear Modrinth token
+    const clearRes = await fetch(`${f.baseUrl}/api/system/settings`, {
+      method: 'PUT',
+      headers: { Cookie: ownerCookie, 'Content-Type': 'application/json' },
+      body: JSON.stringify({ modrinthApiToken: '' }),
+    });
+    expect(clearRes.status).toBe(200);
+    const clearJson = (await clearRes.json()) as {
+      settings: SystemSettingsInfo;
+    };
+    expect(clearJson.settings.modrinthApiTokenConfigured).toBe(false);
+    expect(f.runtime.services.modrinthProvider.hasApiToken()).toBe(false);
   });
 });

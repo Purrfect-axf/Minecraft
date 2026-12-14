@@ -10,6 +10,7 @@ import type {
   ContentType,
   ContentVersionFile,
   ContentVersionItem,
+  IntegrationTestResult,
 } from '../../../shared/types.ts';
 import {
   type ContentProvider,
@@ -479,13 +480,16 @@ export class ModrinthProvider implements ContentProvider {
   public readonly id = 'modrinth' as const;
   public readonly name = 'Modrinth';
 
+  private apiToken: string;
   private readonly cache: BoundedTtlCache<unknown>;
   private readonly facetsCache: BoundedTtlCache<ContentFacetsResponse>;
   private readonly fetchImpl?: typeof fetch;
   private readonly nowFn: () => number;
   private readonly apiBase: string;
+  private readonly apiHost: string;
 
   constructor({
+    apiToken = '',
     cacheTtlMs = 90_000,
     facetsCacheTtlMs = 3_600_000,
     maxCacheEntries = 200,
@@ -493,6 +497,7 @@ export class ModrinthProvider implements ContentProvider {
     nowFn = () => Date.now(),
     apiBase = MODRINTH_API_BASE,
   }: {
+    apiToken?: string;
     cacheTtlMs?: number;
     facetsCacheTtlMs?: number;
     maxCacheEntries?: number;
@@ -500,11 +505,26 @@ export class ModrinthProvider implements ContentProvider {
     nowFn?: () => number;
     apiBase?: string;
   } = {}) {
+    this.apiToken = String(apiToken || '').trim();
     this.nowFn = nowFn;
     this.cache = new BoundedTtlCache(cacheTtlMs, maxCacheEntries, nowFn);
     this.facetsCache = new BoundedTtlCache(facetsCacheTtlMs, 32, nowFn);
     this.fetchImpl = fetchFn;
     this.apiBase = apiBase.replace(/\/+$/, '');
+    try {
+      this.apiHost = new URL(this.apiBase).hostname.toLowerCase();
+    } catch {
+      this.apiHost = 'api.modrinth.com';
+    }
+  }
+
+  setApiToken(token: string): void {
+    this.apiToken = String(token || '').trim();
+    this.clearCache();
+  }
+
+  hasApiToken(): boolean {
+    return this.apiToken.length > 0;
   }
 
   isConfigured(): boolean {
@@ -529,7 +549,116 @@ export class ModrinthProvider implements ContentProvider {
     if (!headers.has('User-Agent')) {
       headers.set('User-Agent', MODRINTH_USER_AGENT);
     }
+    let isApiHost = false;
+    try {
+      isApiHost = new URL(url).hostname.toLowerCase() === this.apiHost;
+    } catch {
+      isApiHost = false;
+    }
+    if (isApiHost && this.apiToken && !headers.has('Authorization')) {
+      headers.set('Authorization', this.apiToken);
+    }
     return fn(url, { ...init, headers });
+  }
+
+  async testToken(overrideToken?: string): Promise<IntegrationTestResult> {
+    const token = String(
+      overrideToken !== undefined ? overrideToken : this.apiToken,
+    ).trim();
+    if (!token) {
+      return {
+        ok: false,
+        provider: 'modrinth',
+        message:
+          'ยังไม่ได้ระบุ Modrinth API Token (สามารถใช้งาน Public API โดยไม่ใส่ Token ได้)',
+        detail: null,
+        httpStatus: null,
+      };
+    }
+
+    const fn = this.fetchImpl ?? globalThis.fetch;
+    try {
+      const res = await fn(`${this.apiBase}/user`, {
+        method: 'GET',
+        headers: {
+          Accept: 'application/json',
+          'User-Agent': MODRINTH_USER_AGENT,
+          Authorization: token,
+        },
+        signal: AbortSignal.timeout(8000),
+      });
+
+      if (res.ok) {
+        let username = '';
+        let name = '';
+        try {
+          const data = (await res.json()) as {
+            username?: string;
+            name?: string | null;
+          };
+          username = String(data?.username || '').trim();
+          name = String(data?.name || '').trim();
+        } catch {
+          // Ignore optional body parse error
+        }
+        return {
+          ok: true,
+          provider: 'modrinth',
+          message: username
+            ? `เชื่อมต่อ Modrinth สำเร็จ (บัญชี: ${username})`
+            : 'เชื่อมต่อ Modrinth สำเร็จ',
+          detail: name && name !== username ? name : null,
+          httpStatus: res.status,
+        };
+      }
+
+      if (res.status === 401) {
+        return {
+          ok: false,
+          provider: 'modrinth',
+          message:
+            'Modrinth ปฏิเสธ Token (401) — กรุณาตรวจสอบว่า Token ถูกต้องและยังไม่หมดอายุ',
+          detail: null,
+          httpStatus: 401,
+        };
+      }
+      if (res.status === 403) {
+        return {
+          ok: false,
+          provider: 'modrinth',
+          message:
+            'Token ไม่มีสิทธิ์ USER_READ (403) — กรุณาเปิดสิทธิ์ Read user data ตอนสร้าง PAT บน Modrinth',
+          detail: null,
+          httpStatus: 403,
+        };
+      }
+      if (res.status === 429) {
+        return {
+          ok: false,
+          provider: 'modrinth',
+          message:
+            'Modrinth จำกัดคำขอชั่วคราว (429) กรุณารอสักครู่แล้วลองใหม่',
+          detail: null,
+          httpStatus: 429,
+        };
+      }
+
+      return {
+        ok: false,
+        provider: 'modrinth',
+        message: `Modrinth API ตอบกลับผิดพลาด (HTTP ${res.status})`,
+        detail: null,
+        httpStatus: res.status,
+      };
+    } catch {
+      return {
+        ok: false,
+        provider: 'modrinth',
+        message: 'ไม่สามารถเชื่อมต่อ Modrinth API ได้ กรุณาตรวจสอบอินเทอร์เน็ต',
+        detail: null,
+        httpStatus: null,
+      };
+    }
   }
 
   private async fetchJson<T>(url: string, cacheKey?: string): Promise<T> {
