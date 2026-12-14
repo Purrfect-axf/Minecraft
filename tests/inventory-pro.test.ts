@@ -731,6 +731,7 @@ describe('Inventory Pro System Phase A2 (Backend Engine + Routes + Snapshots)', 
     const headers = {
       Cookie: `dashboard_session=${cookie}`,
       'Content-Type': 'application/json',
+      Connection: 'close',
     };
 
     // 1. GET inventory returns items + enderItems + vitals
@@ -775,6 +776,7 @@ describe('Inventory Pro System Phase A2 (Backend Engine + Routes + Snapshots)', 
       }),
     });
     expect(confRes.status).toBe(200);
+    await confRes.arrayBuffer();
     expect(rconCmds).toContain(
       'item replace entity Steve enderchest.1 with minecraft:air',
     );
@@ -836,6 +838,7 @@ describe('Inventory Pro System Phase A2 (Backend Engine + Routes + Snapshots)', 
       body: JSON.stringify({ oldName: 'MainSrv', newName: 'RenamedSrv' }),
     });
     expect(renameRes.status).toBe(200);
+    await renameRes.arrayBuffer();
     expect(
       runtime.services.db.listInventorySnapshots('RenamedSrv'),
     ).toHaveLength(1);
@@ -849,6 +852,7 @@ describe('Inventory Pro System Phase A2 (Backend Engine + Routes + Snapshots)', 
       { method: 'DELETE', headers },
     );
     expect(delSnapRes.status).toBe(200);
+    await delSnapRes.arrayBuffer();
     expect(
       runtime.services.db.listInventorySnapshots('RenamedSrv'),
     ).toHaveLength(0);

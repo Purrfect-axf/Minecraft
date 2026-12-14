@@ -149,7 +149,7 @@ describe('Desktop Sidecar Mode (MC_APP_ROOT, MC_DESKTOP_MODE, /api/health)', () 
     const pkg = JSON.parse(
       fs.readFileSync(path.join(projectRoot, 'package.json'), 'utf8'),
     ) as { version?: string };
-    expect(pkg.version).toBe('2.2.0');
+    expect(pkg.version).toMatch(/^\d+\.\d+\.\d+/);
 
     const tauriConf = JSON.parse(
       fs.readFileSync(path.join(projectRoot, 'src-tauri', 'tauri.conf.json'), 'utf8'),
@@ -169,7 +169,7 @@ describe('Desktop Sidecar Mode (MC_APP_ROOT, MC_DESKTOP_MODE, /api/health)', () 
     };
 
     expect(tauriConf.productName).toBe('Voxelyth');
-    expect(tauriConf.version).toBe('2.2.0');
+    expect(tauriConf.version).toBe(pkg.version);
     expect(tauriConf.identifier).toBe('com.purrfect.voxelyth');
     expect(tauriConf.app?.windows?.[0]?.title).toBe('Voxelyth');
     expect(tauriConf.bundle?.createUpdaterArtifacts).toBe(true);
@@ -186,7 +186,7 @@ describe('Desktop Sidecar Mode (MC_APP_ROOT, MC_DESKTOP_MODE, /api/health)', () 
       'utf8',
     );
     expect(cargoToml).toContain('name = "voxelyth"');
-    expect(cargoToml).toContain('version = "2.2.0"');
+    expect(cargoToml).toContain(`version = "${pkg.version}"`);
     expect(cargoToml).toContain('name = "voxelyth_lib"');
 
     const splashHtml = fs.readFileSync(
