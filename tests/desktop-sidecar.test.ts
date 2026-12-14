@@ -177,7 +177,7 @@ describe('Desktop Sidecar Mode (MC_APP_ROOT, MC_DESKTOP_MODE, /api/health)', () 
       'dW50cnVzdGVkIGNvbW1lbnQ6IG1pbmlzaWduIHB1YmxpYyBrZXk6IDVCNEIzNzVBNzlFMkRDMDAKUldRQTNPSjVXamRMVzgvZDFUNkNmQ25wK2huLzY4YkxIc29MUkRxUW9CVDByU25GcUU3MkVzbkIK',
     );
     expect(tauriConf.plugins?.updater?.endpoints).toEqual([
-      'https://github.com/Purrfect-axf/Minecraft/releases/latest/download/latest.json',
+      'https://github.com/Purrfect-axf/Voxelyth/releases/latest/download/latest.json',
     ]);
     expect(tauriConf.plugins?.updater?.windows?.installMode).toBe('passive');
 

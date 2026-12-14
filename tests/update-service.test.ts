@@ -533,25 +533,25 @@ describe('GitHub Auto-Update Engine (UpdateService + /api/update RBAC)', () => {
     const mockFetch: typeof fetch = (async (input: string | URL | Request, init?: RequestInit) => {
       const url = typeof input === 'string' ? input : input instanceof URL ? input.toString() : input.url;
       fetchCalls.push(url);
-      if (url === 'https://api.github.com/repos/Purrfect-axf/Minecraft/releases/latest') {
+      if (url === 'https://api.github.com/repos/Purrfect-axf/Voxelyth/releases/latest') {
         const headers = new Headers(init?.headers);
         expect(headers.get('Accept')).toBe('application/vnd.github+json');
         expect(headers.get('User-Agent')).toBe('Voxelyth');
         return new Response(
           JSON.stringify({
             tag_name: 'v2.1.0',
-            html_url: 'https://github.com/Purrfect-axf/Minecraft/releases/tag/v2.1.0',
+            html_url: 'https://github.com/Purrfect-axf/Voxelyth/releases/tag/v2.1.0',
             body: longBody,
             published_at: '2026-12-08T12:00:00Z',
             assets: [
               {
                 name: 'mc-dashboard-win-x64.exe',
-                browser_download_url: 'https://github.com/Purrfect-axf/Minecraft/releases/download/v2.1.0/mc-dashboard-win-x64.exe',
+                browser_download_url: 'https://github.com/Purrfect-axf/Voxelyth/releases/download/v2.1.0/mc-dashboard-win-x64.exe',
                 size: newBytes.byteLength,
               },
               {
                 name: 'mc-dashboard-win-x64.exe.sha256',
-                browser_download_url: 'https://github.com/Purrfect-axf/Minecraft/releases/download/v2.1.0/mc-dashboard-win-x64.exe.sha256',
+                browser_download_url: 'https://github.com/Purrfect-axf/Voxelyth/releases/download/v2.1.0/mc-dashboard-win-x64.exe.sha256',
                 size: 96,
               },
             ],
@@ -574,7 +574,7 @@ describe('GitHub Auto-Update Engine (UpdateService + /api/update RBAC)', () => {
       rootDir: tempRoot,
       mode: 'release',
       appVersion: '2.0.0',
-      releaseRepo: 'Purrfect-axf/Minecraft',
+      releaseRepo: 'Purrfect-axf/Voxelyth',
       execPath,
       fetchFn: mockFetch,
       processManager: { getActiveServerNames: () => [] },
@@ -633,11 +633,11 @@ describe('GitHub Auto-Update Engine (UpdateService + /api/update RBAC)', () => {
             assets: [
               {
                 name: 'mc-dashboard-win-x64.exe',
-                browser_download_url: 'https://github.com/Purrfect-axf/Minecraft/releases/download/v2.2.0/mc-dashboard-win-x64.exe',
+                browser_download_url: 'https://github.com/Purrfect-axf/Voxelyth/releases/download/v2.2.0/mc-dashboard-win-x64.exe',
               },
               {
                 name: 'mc-dashboard-win-x64.exe.sha256',
-                browser_download_url: 'https://github.com/Purrfect-axf/Minecraft/releases/download/v2.2.0/mc-dashboard-win-x64.exe.sha256',
+                browser_download_url: 'https://github.com/Purrfect-axf/Voxelyth/releases/download/v2.2.0/mc-dashboard-win-x64.exe.sha256',
               },
             ],
           }),
@@ -682,7 +682,7 @@ describe('GitHub Auto-Update Engine (UpdateService + /api/update RBAC)', () => {
     await fsp.writeFile(execPath, 'EXISTING_EXE');
 
     let latestTag = 'v2.1.0';
-    let exeUrl = 'https://github.com/Purrfect-axf/Minecraft/releases/download/v2.1.0/mc-dashboard-win-x64.exe';
+    let exeUrl = 'https://github.com/Purrfect-axf/Voxelyth/releases/download/v2.1.0/mc-dashboard-win-x64.exe';
     let fetchHits = 0;
 
     const mockFetch: typeof fetch = (async (input: string | URL | Request) => {
@@ -696,7 +696,7 @@ describe('GitHub Auto-Update Engine (UpdateService + /api/update RBAC)', () => {
               { name: 'mc-dashboard-win-x64.exe', browser_download_url: exeUrl },
               {
                 name: 'mc-dashboard-win-x64.exe.sha256',
-                browser_download_url: 'https://github.com/Purrfect-axf/Minecraft/releases/download/v2.1.0/mc-dashboard-win-x64.exe.sha256',
+                browser_download_url: 'https://github.com/Purrfect-axf/Voxelyth/releases/download/v2.1.0/mc-dashboard-win-x64.exe.sha256',
               },
             ],
           }),
@@ -837,29 +837,29 @@ describe('GitHub Auto-Update Engine (UpdateService + /api/update RBAC)', () => {
         return new Response(
           JSON.stringify({
             tag_name: 'v2.1.0',
-            html_url: 'https://github.com/Purrfect-axf/Minecraft/releases/tag/v2.1.0',
+            html_url: 'https://github.com/Purrfect-axf/Voxelyth/releases/tag/v2.1.0',
             assets: [
               {
                 name: 'mc-dashboard-win-x64.exe',
                 browser_download_url:
-                  'https://github.com/Purrfect-axf/Minecraft/releases/download/v2.1.0/mc-dashboard-win-x64.exe',
+                  'https://github.com/Purrfect-axf/Voxelyth/releases/download/v2.1.0/mc-dashboard-win-x64.exe',
                 size: 1234,
               },
               {
                 name: 'mc-dashboard-win-x64.exe.sha256',
                 browser_download_url:
-                  'https://github.com/Purrfect-axf/Minecraft/releases/download/v2.1.0/mc-dashboard-win-x64.exe.sha256',
+                  'https://github.com/Purrfect-axf/Voxelyth/releases/download/v2.1.0/mc-dashboard-win-x64.exe.sha256',
               },
               {
                 name: 'MC Server Cockpit_2.1.0_x64-setup.exe',
                 browser_download_url:
-                  'https://github.com/Purrfect-axf/Minecraft/releases/download/v2.1.0/MC.Server.Cockpit_2.1.0_x64-setup.exe',
+                  'https://github.com/Purrfect-axf/Voxelyth/releases/download/v2.1.0/MC.Server.Cockpit_2.1.0_x64-setup.exe',
                 size: installerBytes.byteLength,
               },
               {
                 name: 'MC Server Cockpit_2.1.0_x64-setup.exe.sha256',
                 browser_download_url:
-                  'https://github.com/Purrfect-axf/Minecraft/releases/download/v2.1.0/MC.Server.Cockpit_2.1.0_x64-setup.exe.sha256',
+                  'https://github.com/Purrfect-axf/Voxelyth/releases/download/v2.1.0/MC.Server.Cockpit_2.1.0_x64-setup.exe.sha256',
               },
             ],
           }),
@@ -939,12 +939,12 @@ describe('GitHub Auto-Update Engine (UpdateService + /api/update RBAC)', () => {
               {
                 name: 'mc-dashboard-win-x64.exe',
                 browser_download_url:
-                  'https://github.com/Purrfect-axf/Minecraft/releases/download/v2.2.0/mc-dashboard-win-x64.exe',
+                  'https://github.com/Purrfect-axf/Voxelyth/releases/download/v2.2.0/mc-dashboard-win-x64.exe',
               },
               {
                 name: 'mc-dashboard-win-x64.exe.sha256',
                 browser_download_url:
-                  'https://github.com/Purrfect-axf/Minecraft/releases/download/v2.2.0/mc-dashboard-win-x64.exe.sha256',
+                  'https://github.com/Purrfect-axf/Voxelyth/releases/download/v2.2.0/mc-dashboard-win-x64.exe.sha256',
               },
             ],
           }),

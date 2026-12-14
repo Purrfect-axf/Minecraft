@@ -16,7 +16,7 @@ const GIT_TIMEOUT_MS = 30_000;
 const BUILD_TIMEOUT_MS = 120_000;
 const DOWNLOAD_TIMEOUT_MS = 180_000;
 
-const DEFAULT_RELEASE_REPO = 'Purrfect-axf/Minecraft';
+const DEFAULT_RELEASE_REPO = 'Purrfect-axf/Voxelyth';
 const EXPECTED_EXE_ASSET_NAME = 'mc-dashboard-win-x64.exe';
 const EXPECTED_SHA_ASSET_NAME = 'mc-dashboard-win-x64.exe.sha256';
 const MAX_RELEASE_NOTES_LEN = 1500;

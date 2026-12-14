@@ -11,7 +11,7 @@
    - เปิด **Radmin VPN** และเข้าวงเดียวกับ Owner (หรืออยู่ในวง LAN เดียวกัน)
 
 2. **ดาวน์โหลดโปรแกรมและวางไฟล์เชิญ**
-   - ดาวน์โหลด `mc-dashboard-win-x64.exe` จากหน้า [GitHub Releases](https://github.com/Purrfect-axf/Minecraft/releases) แล้วสร้างโฟลเดอร์ใหม่เก็บไว้ (เช่น `C:\MCDashboard\`)
+   - ดาวน์โหลด `mc-dashboard-win-x64.exe` จากหน้า [GitHub Releases](https://github.com/Purrfect-axf/Voxelyth/releases) แล้วสร้างโฟลเดอร์ใหม่เก็บไว้ (เช่น `C:\MCDashboard\`)
    - นำไฟล์ **`owner-invite.json`** ที่ Owner ส่งให้ มาวางไว้ใน **โฟลเดอร์เดียวกัน** กับ `mc-dashboard-win-x64.exe`
 
 3. **เปิดโปรแกรมและตั้งค่าเริ่มต้น**

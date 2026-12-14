@@ -7,18 +7,18 @@
   จัดการได้หลายเครื่องจากหน้าเดียว มี System Tray และอัปเดตอัตโนมัติทุกครั้งที่เปิดโปรแกรม</p>
 
   <p>
-    <a href="https://github.com/Purrfect-axf/Minecraft/releases/latest">
-      <img src="https://img.shields.io/github/v/release/Purrfect-axf/Minecraft?label=release" alt="Release" />
+    <a href="https://github.com/Purrfect-axf/Voxelyth/releases/latest">
+      <img src="https://img.shields.io/github/v/release/Purrfect-axf/Voxelyth?label=release" alt="Release" />
     </a>
-    <a href="https://github.com/Purrfect-axf/Minecraft/actions/workflows/release.yml">
-      <img src="https://img.shields.io/github/actions/workflow/status/Purrfect-axf/Minecraft/release.yml?label=build" alt="Build" />
+    <a href="https://github.com/Purrfect-axf/Voxelyth/actions/workflows/release.yml">
+      <img src="https://img.shields.io/github/actions/workflow/status/Purrfect-axf/Voxelyth/release.yml?label=build" alt="Build" />
     </a>
   </p>
 
   <p>
-    <strong><a href="https://github.com/Purrfect-axf/Minecraft/releases/latest/download/Voxelyth-Setup.exe">⬇ ดาวน์โหลด Voxelyth-Setup.exe (เวอร์ชันล่าสุด)</a></strong>
+    <strong><a href="https://github.com/Purrfect-axf/Voxelyth/releases/latest/download/Voxelyth-Setup.exe">⬇ ดาวน์โหลด Voxelyth-Setup.exe (เวอร์ชันล่าสุด)</a></strong>
     &nbsp;·&nbsp;
-    <a href="https://github.com/Purrfect-axf/Minecraft/releases/latest">ไฟล์ทั้งหมดใน Release (MSI / Portable / SHA-256)</a>
+    <a href="https://github.com/Purrfect-axf/Voxelyth/releases/latest">ไฟล์ทั้งหมดใน Release (MSI / Portable / SHA-256)</a>
   </p>
 </div>
 
@@ -55,7 +55,7 @@ flowchart LR
 
 ### 1. ใช้งานเครื่องเดียว หรือตั้งค่าเครื่องหลัก (Master / Owner)
 
-1. ดาวน์โหลดและติดตั้ง [`Voxelyth-Setup.exe`](https://github.com/Purrfect-axf/Minecraft/releases/latest/download/Voxelyth-Setup.exe) (หรือดูตัวเลือก `.msi` / แบบพกพา `mc-dashboard-win-x64.exe` ที่ [Releases ล่าสุด](https://github.com/Purrfect-axf/Minecraft/releases/latest))
+1. ดาวน์โหลดและติดตั้ง [`Voxelyth-Setup.exe`](https://github.com/Purrfect-axf/Voxelyth/releases/latest/download/Voxelyth-Setup.exe) (หรือดูตัวเลือก `.msi` / แบบพกพา `mc-dashboard-win-x64.exe` ที่ [Releases ล่าสุด](https://github.com/Purrfect-axf/Voxelyth/releases/latest))
 2. เปิด **Voxelyth** จาก Desktop หรือ Start Menu → ตั้งรหัสผ่านผู้ดูแลและโฟลเดอร์เก็บเซิร์ฟเวอร์ในหน้า Setup Wizard
 3. หากต้องการเชื่อมต่อเครื่องลูกเพิ่ม ให้ไปที่ **ตั้งค่า → เครื่องลูก & รีโมต** แล้วดาวน์โหลดไฟล์ `owner-invite.json` หรือคัดลอกโค้ดเชิญ `MCINVITE:v1:...`
 
@@ -67,7 +67,7 @@ flowchart LR
 ### 2. เชื่อมต่อเครื่องลูก (Worker Node)
 
 1. **เตรียมเครือข่าย**: ให้เครื่องลูกอยู่ในวง **Radmin VPN** หรือ **LAN** เดียวกับเครื่องหลัก (ส่วน Java สามารถติดตั้งเพิ่มผ่านตัวจัดการ Java ในแอปได้)
-2. **ติดตั้งโปรแกรม**: ดาวน์โหลดและรัน [`Voxelyth-Setup.exe`](https://github.com/Purrfect-axf/Minecraft/releases/latest/download/Voxelyth-Setup.exe)
+2. **ติดตั้งโปรแกรม**: ดาวน์โหลดและรัน [`Voxelyth-Setup.exe`](https://github.com/Purrfect-axf/Voxelyth/releases/latest/download/Voxelyth-Setup.exe)
 3. **เปิดและลงทะเบียน**: เปิด **Voxelyth** → ตั้งรหัสผ่านเครื่องลูก → วางโค้ดเชิญ `MCINVITE:v1:...` จากเครื่องหลัก (หรือวาง `owner-invite.json` คู่กับ `.exe` หากใช้แบบพกพา) → กด **เริ่มต้นใช้งาน**
 
 เมื่อเสร็จสิ้น เครื่องลูกจะปรากฏบน Sidebar ของเครื่องหลักทันที และหากขณะนั้นเครื่องหลักปิดอยู่ โปรแกรมจะพยายามเชื่อมต่อซ้ำให้อัตโนมัติ
