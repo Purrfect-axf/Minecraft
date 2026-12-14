@@ -1,11 +1,11 @@
 # MC Server Cockpit
 
-แผงควบคุมเซิร์ฟเวอร์ Minecraft บน Windows ผ่านหน้าเว็บ คุมได้หลายเครื่องจากที่เดียว เพื่อนแค่โหลดไฟล์ `.exe` ไฟล์เดียว เปิดแล้วเครื่องก็โผล่บนแดชบอร์ดของเจ้าของทันที
+แผงควบคุมเซิร์ฟเวอร์ Minecraft บน Windows แบบโปรแกรมเดสก์ท็อป (Tauri v2 + Bun Sidecar) คุมได้หลายเครื่องจากที่เดียว ติดตั้งง่าย มี System Tray และเช็กอัปเดตอัตโนมัติทุกครั้งที่เปิดโปรแกรม
 
 [![Release](https://img.shields.io/github/v/release/Purrfect-axf/Minecraft?label=release)](https://github.com/Purrfect-axf/Minecraft/releases/latest)
-[![Build](https://github.com/Purrfect-axf/Minecraft/actions/workflows/release.yml/badge.svg)](https://github.com/Purrfect-axf/Minecraft/actions/workflows/release.yml)
+[![Build](https://img.shields.io/github/actions/workflow/status/Purrfect-axf/Minecraft/release.yml?label=build)](https://github.com/Purrfect-axf/Minecraft/actions/workflows/release.yml)
 
-**[⬇ ดาวน์โหลด mc-dashboard-win-x64.exe (เวอร์ชันล่าสุด)](https://github.com/Purrfect-axf/Minecraft/releases/latest/download/mc-dashboard-win-x64.exe)**
+**[⬇ ดาวน์โหลดตัวติดตั้ง Windows (MC-Server-Cockpit_2.1.0_x64-setup.exe)](https://github.com/Purrfect-axf/Minecraft/releases/download/v2.1.0/MC-Server-Cockpit_2.1.0_x64-setup.exe)** · [ดูไฟล์ทั้งหมดในหน้า Release ล่าสุด (MSI / Portable / SHA-256)](https://github.com/Purrfect-axf/Minecraft/releases/latest)
 
 ---
 
@@ -39,9 +39,9 @@ flowchart LR
 
 ### ฝั่งเพื่อน (เครื่องที่จะเปิดเซิร์ฟเวอร์)
 
-1. **เตรียมเครื่อง**: ลง **Java** ให้ตรงรุ่นเซิร์ฟเวอร์ (เช่น Java 21+) และเข้าวง **Radmin VPN** เดียวกับเจ้าของ (หรืออยู่ LAN เดียวกัน)
-2. **วางไฟล์**: โหลด [`mc-dashboard-win-x64.exe`](https://github.com/Purrfect-axf/Minecraft/releases/latest/download/mc-dashboard-win-x64.exe) ใส่โฟลเดอร์ใหม่ (เช่น `C:\MCDashboard\`) แล้ววาง `owner-invite.json` ที่เจ้าของส่งมาไว้โฟลเดอร์เดียวกัน
-3. **เปิดโปรแกรม**: ดับเบิลคลิก `.exe` → เบราว์เซอร์เปิดหน้าตั้งค่าเอง → ตั้งรหัสผ่าน → กด **เริ่มต้นใช้งาน**
+1. **เตรียมเครื่อง**: ลง **Java** ให้ตรงรุ่นเซิร์ฟเวอร์ (หรือติดตั้งผ่านตัวจัดการ Java ในแอป) และเข้าวง **Radmin VPN** เดียวกับเจ้าของ (หรืออยู่ LAN เดียวกัน)
+2. **ติดตั้งโปรแกรม**: โหลดและรันตัวติดตั้ง [`MC-Server-Cockpit_2.1.0_x64-setup.exe`](https://github.com/Purrfect-axf/Minecraft/releases/download/v2.1.0/MC-Server-Cockpit_2.1.0_x64-setup.exe) (หรือดูตัวเลือก `.msi` / แบบพกพา `mc-dashboard-win-x64.exe` ที่ [Releases](https://github.com/Purrfect-axf/Minecraft/releases/latest))
+3. **เปิดและเชื่อมต่อ**: เปิด **MC Server Cockpit** จาก Shortcut บน Desktop / Start Menu → ตั้งรหัสผ่าน → วางโค้ดเชิญ `MCINVITE:v1:...` จากเจ้าของ (หรือวาง `owner-invite.json` คู่กับไฟล์ `.exe` หากใช้แบบพกพา) → กด **เริ่มต้นใช้งาน**
 
 เสร็จแล้วเครื่องจะโผล่บน Sidebar ของเจ้าของทันที ถ้าตอนนั้นเครื่องเจ้าของปิดอยู่ โปรแกรมจะลองส่งซ้ำเองจนกว่าจะเชื่อมได้
 
@@ -69,25 +69,26 @@ flowchart LR
 
 ## อัปเดตเวอร์ชัน
 
-- **ฝั่งใช้งาน**: **ตั้งค่า → เครื่องลูก & รีโมต → เช็กอัปเดต** โปรแกรมโหลด `.exe` ใหม่จาก GitHub Releases ตรวจ SHA-256 สลับไฟล์ และรีสตาร์ตเอง (เจ้าของสั่งแทนเครื่องเพื่อนจาก Sidebar ได้)
-- **ฝั่งปล่อยเวอร์ชัน**: แก้ `version` ใน `package.json` ให้ตรงกับแท็ก แล้ว push แท็ก
+- **โปรแกรมเดสก์ท็อป (Installer)**: เช็กและอัปเดตอัตโนมัติบนหน้า Splash ทุกครั้งที่เปิดโปรแกรม (แบบ Steam / Discord ตรวจลายเซ็น Ed25519 จาก `latest.json`) และกดเช็กเพิ่มได้จากเมนู System Tray
+- **แบบพกพา (Portable `.exe`)**: **ตั้งค่า → เครื่องลูก & รีโมต → เช็กอัปเดต** โปรแกรมโหลด `.exe` ใหม่จาก GitHub Releases ตรวจ SHA-256 สลับไฟล์ และรีสตาร์ตเอง (เจ้าของสั่งแทนเครื่องเพื่อนจาก Sidebar ได้)
+- **ฝั่งปล่อยเวอร์ชัน**: แก้ `version` ให้ตรงกันทั้ง `package.json`, `src-tauri/tauri.conf.json` และ `src-tauri/Cargo.toml` แล้ว push แท็ก
 
 ```powershell
-git commit -am "Release v2.1.0"
-git tag v2.1.0
+git commit -am "Release v2.2.0"
+git tag v2.2.0
 git push origin main --tags
 ```
 
-GitHub Actions ([`release.yml`](.github/workflows/release.yml)) จะ typecheck → build → test → คอมไพล์ `.exe` + `.sha256` → สร้าง Release ให้เอง
+GitHub Actions ([`release.yml`](.github/workflows/release.yml)) จะ `typecheck` → `build` → `test` → คอมไพล์ Portable `.exe` → คอมไพล์ Tauri NSIS/MSI พร้อมเซ็นลายเซ็น Ed25519 → สร้าง `latest.json` + `.sha256` → สร้าง Release ให้เอง
 
 > [!WARNING]
-> เลข `version` ใน `package.json` ต้องตรงกับแท็กเสมอ ถ้าไม่ตรง โปรแกรมจะเห็นว่ามีอัปเดตใหม่ตลอดเวลา
+> เลข `version` ใน `package.json`, `src-tauri/tauri.conf.json` และ `src-tauri/Cargo.toml` ต้องตรงกับแท็กเสมอ ถ้าไม่ตรง โปรแกรมจะเห็นว่ามีอัปเดตใหม่ตลอดเวลา
 
 ---
 
 ## สำหรับนักพัฒนา
 
-**Stack**: Bun 1.4.3 · Hono · Native WebSocket (`/ws`) · `bun:sqlite` (WAL) · React 19 · TypeScript · Tailwind CSS v4 · Vite (Zero-CDN ใช้ออฟไลน์ได้)
+**Stack**: Tauri v2 (Rust) · Bun 1.4.3 · Hono · Native WebSocket (`/ws`) · `bun:sqlite` (WAL) · React 19 · TypeScript · Tailwind CSS v4 · Vite (Zero-CDN ใช้ออฟไลน์ได้)
 
 ### รันจากซอร์สโค้ด
 
@@ -108,7 +109,9 @@ bun run start            # หรือดับเบิลคลิก Start-D
 | `bun run build` | build หน้าเว็บลง `dist/client/` (เทสต์บางตัวต้องใช้ ให้รันก่อน `bun test`) |
 | `bun test` | unit + integration test บนโฟลเดอร์จำลอง ไม่แตะเซิร์ฟเวอร์จริง |
 | `bun run typecheck` | ตรวจ TypeScript |
-| `bun run build:exe` | คอมไพล์ `release/mc-dashboard-win-x64.exe` + `.sha256` |
+| `bun run build:exe` | คอมไพล์ `release/mc-dashboard-win-x64.exe` + `.sha256` (โหมดพกพา) |
+| `bun run build:sidecar` | คอมไพล์ Bun Sidecar เข้า `src-tauri/binaries/` สำหรับ Tauri |
+| `bun run tauri:build` | คอมไพล์ตัวติดตั้ง Desktop (NSIS `.exe` และ WiX `.msi`) |
 
 ### ค่าใน `.env`
 
@@ -132,7 +135,7 @@ bun run start            # หรือดับเบิลคลิก Start-D
 - **เครือข่าย**: ตรวจ `Origin` ทั้ง `/api/*` และ `/ws`, ตรวจ session ตั้งแต่ขั้น WebSocket handshake
 - **เชิญเครื่อง**: รหัสเชิญเทียบแบบ timing-safe, จำกัด 10 ครั้ง/5 นาที, ลบรหัสลับแบบ plaintext ทิ้งหลังลงทะเบียนสำเร็จ, หน้า Setup รับคำสั่งจากเครื่องตัวเองเท่านั้น
 - **ไฟล์**: กัน path traversal, Zip Slip และ Zip Bomb, ไม่เสิร์ฟ `.ts` / `.env` / `package.json` / ฐานข้อมูล
-- **อัปเดต**: บังคับ HTTPS, ตรวจ SHA-256 ก่อนสลับไฟล์, ถ้าพังจะย้อนกลับเป็นตัวเดิม
+- **อัปเดต**: บังคับ HTTPS, โหมด Desktop ตรวจลายเซ็น Ed25519 จาก `latest.json` ส่วนโหมด Portable ตรวจ SHA-256 ก่อนสลับไฟล์และย้อนกลับหากผิดพลาด
 - **หน้าเว็บ**: ไม่ใช้ `dangerouslySetInnerHTML` / `innerHTML` / `eval`
 
 > [!NOTE]
