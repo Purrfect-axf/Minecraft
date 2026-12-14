@@ -88,7 +88,7 @@ jobs:
           }
 
           if ($primaryNsisPath -and (Test-Path $primaryNsisPath)) {
-            $stableSetupName = "MC-Server-Cockpit-Setup.exe"
+            $stableSetupName = "Voxelyth-Setup.exe"
             $stableSetupDest = Join-Path "release" $stableSetupName
             Copy-Item -Path $primaryNsisPath -Destination $stableSetupDest -Force
             [System.IO.File]::WriteAllText("$stableSetupDest.sha256", "$primaryNsisHash  $stableSetupName`n", $utf8NoBom)
@@ -116,7 +116,7 @@ jobs:
             $pubDate = (Get-Date).ToUniversalTime().ToString("yyyy-MM-ddTHH:mm:ssZ")
             $latestObj = [ordered]@{
               version = $version
-              notes = "MC Server Cockpit v$version"
+              notes = "Voxelyth v$version"
               pub_date = $pubDate
               platforms = [ordered]@{
                 "windows-x86_64" = [ordered]@{
@@ -137,7 +137,7 @@ jobs:
         if: github.event_name == 'workflow_dispatch'
         uses: actions/upload-artifact@v4
         with:
-          name: mc-dashboard-win-x64-bundles
+          name: voxelyth-win-x64-bundles
           path: |
             release/*.exe
             release/*.msi

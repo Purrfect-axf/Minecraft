@@ -930,17 +930,13 @@ function DashboardApp() {
           ) : (
             <div className="panel py-10 px-6 max-w-2xl mx-auto space-y-5 text-center">
               <div className="space-y-1.5">
-                <div
-                  className="w-12 h-12 mx-auto rounded-2xl flex items-center justify-center border"
-                  style={{
-                    backgroundColor: 'var(--accent-soft)',
-                    borderColor: 'var(--accent-soft-border)',
-                    color: 'var(--accent-light)',
-                  }}
-                >
-                  <Icons.Sparkles size={24} />
-                </div>
-                <h2 className="text-xl font-bold m-0">ยินดีต้อนรับสู่ MC Cockpit v2</h2>
+                <img
+                  src="/voxelyth-emblem.png"
+                  alt="Voxelyth"
+                  className="w-12 h-12 mx-auto rounded-2xl object-cover border"
+                  style={{ borderColor: 'var(--accent-soft-border)' }}
+                />
+                <h2 className="text-xl font-bold m-0">ยินดีต้อนรับสู่ Voxelyth</h2>
                 <p className="text-sm text-[var(--text-secondary)] m-0">
                   สร้างเซิร์ฟแรกใน 3 ขั้นตอน
                 </p>

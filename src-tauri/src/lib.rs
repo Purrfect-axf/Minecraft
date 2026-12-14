@@ -1,6 +1,6 @@
 use std::io::{Read, Write};
 use std::net::{SocketAddr, TcpStream};
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Mutex;
 use std::time::{Duration, Instant};
@@ -18,9 +18,13 @@ struct SidecarState {
     child: Mutex<Option<CommandChild>>,
     ready_url: Mutex<String>,
     splash_url: Mutex<Option<tauri::Url>>,
+    last_stderr: Mutex<Vec<String>>,
     data_dir: PathBuf,
     update_in_progress: AtomicBool,
 }
+
+const MAX_STDERR_LINES: usize = 6;
+const MAX_STDERR_DETAIL_CHARS: usize = 180;
 
 struct UpdateFlagGuard {
     app: AppHandle,
@@ -42,7 +46,145 @@ fn resolve_data_dir(app: &AppHandle) -> PathBuf {
     let base = std::env::var_os("LOCALAPPDATA")
         .map(PathBuf::from)
         .unwrap_or_else(std::env::temp_dir);
-    base.join("MC Server Cockpit")
+    base.join("Voxelyth")
+}
+
+fn copy_dir_no_overwrite(src: &Path, dst: &Path) {
+    if let Err(err) = std::fs::create_dir_all(dst) {
+        eprintln!("[migration] failed to create {}: {}", dst.display(), err);
+        return;
+    }
+    let entries = match std::fs::read_dir(src) {
+        Ok(e) => e,
+        Err(err) => {
+            eprintln!("[migration] failed to read {}: {}", src.display(), err);
+            return;
+        }
+    };
+    for entry_res in entries {
+        let entry = match entry_res {
+            Ok(e) => e,
+            Err(err) => {
+                eprintln!("[migration] failed reading entry in {}: {}", src.display(), err);
+                continue;
+            }
+        };
+        let ft = match entry.file_type() {
+            Ok(t) => t,
+            Err(err) => {
+                eprintln!(
+                    "[migration] failed reading file type for {}: {}",
+                    entry.path().display(),
+                    err
+                );
+                continue;
+            }
+        };
+        let src_path = entry.path();
+        let dst_path = dst.join(entry.file_name());
+        if ft.is_dir() {
+            copy_dir_no_overwrite(&src_path, &dst_path);
+        } else if ft.is_file() && !dst_path.exists() {
+            if let Err(err) = std::fs::copy(&src_path, &dst_path) {
+                eprintln!(
+                    "[migration] failed to copy {} -> {}: {}",
+                    src_path.display(),
+                    dst_path.display(),
+                    err
+                );
+            }
+        }
+    }
+}
+
+fn migrate_legacy_data_if_needed(new_dir: &Path) {
+    let Some(parent) = new_dir.parent() else {
+        return;
+    };
+    let legacy_dir = parent.join("com.purrfect.mc-server-cockpit");
+    if legacy_dir == new_dir {
+        return;
+    }
+
+    let legacy_has_data = legacy_dir.join(".env").exists() || legacy_dir.join("data").exists();
+    if !legacy_has_data {
+        return;
+    }
+
+    let new_has_data =
+        new_dir.join(".env").exists() || new_dir.join("data").join("dashboard.sqlite").exists();
+    if new_has_data {
+        return;
+    }
+
+    eprintln!(
+        "[migration] copying legacy data from {} to {}",
+        legacy_dir.display(),
+        new_dir.display()
+    );
+    if let Err(err) = std::fs::create_dir_all(new_dir) {
+        eprintln!("[migration] failed to create {}: {}", new_dir.display(), err);
+        return;
+    }
+
+    let legacy_env = legacy_dir.join(".env");
+    let new_env = new_dir.join(".env");
+    if legacy_env.is_file() && !new_env.exists() {
+        if let Err(err) = std::fs::copy(&legacy_env, &new_env) {
+            eprintln!("[migration] failed to copy .env: {}", err);
+        }
+    }
+
+    for folder in ["data", "runtimes", "servers"] {
+        let src_folder = legacy_dir.join(folder);
+        if src_folder.is_dir() {
+            copy_dir_no_overwrite(&src_folder, &new_dir.join(folder));
+        }
+    }
+}
+
+fn push_stderr_lines(state: &SidecarState, chunk: &str) {
+    if let Ok(mut guard) = state.last_stderr.lock() {
+        for raw_line in chunk.lines() {
+            let clean = raw_line.trim();
+            if clean.is_empty() {
+                continue;
+            }
+            guard.push(clean.to_string());
+        }
+        if guard.len() > MAX_STDERR_LINES {
+            let excess = guard.len() - MAX_STDERR_LINES;
+            guard.drain(..excess);
+        }
+    }
+}
+
+fn format_sidecar_termination_error(code: Option<i32>, stderr_lines: &[String]) -> String {
+    let joined = stderr_lines.join(" | ");
+    let lower = joined.to_lowercase();
+    if lower.contains("eaddrinuse")
+        || lower.contains("address already in use")
+        || lower.contains("failed to start server")
+        || (lower.contains("port") && (lower.contains("in use") || lower.contains("listen")))
+    {
+        return "พอร์ต 3090 ถูกโปรแกรมอื่นใช้งานอยู่ (อาจมี Voxelyth หรือ MC Dashboard ตัวเก่าเปิดค้างไว้ กรุณาปิดก่อนแล้วลองใหม่)".to_string();
+    }
+
+    if let Some(last_line) = stderr_lines.last() {
+        let mut truncated: String = last_line.chars().take(MAX_STDERR_DETAIL_CHARS).collect();
+        if last_line.chars().count() > MAX_STDERR_DETAIL_CHARS {
+            truncated.push_str("...");
+        }
+        return format!(
+            "เซิร์ฟเวอร์เบื้องหลังปิดตัวลงก่อนพร้อมใช้งาน (code: {:?}) — {}",
+            code, truncated
+        );
+    }
+
+    format!(
+        "เซิร์ฟเวอร์เบื้องหลังปิดตัวลงก่อนพร้อมใช้งาน (code: {:?})",
+        code
+    )
 }
 
 fn show_main_window(app: &AppHandle) {
@@ -150,7 +292,11 @@ fn start_sidecar(app: &AppHandle) {
     }
 
     let data_dir = state.data_dir.clone();
+    migrate_legacy_data_if_needed(&data_dir);
     let _ = std::fs::create_dir_all(&data_dir);
+    if let Ok(mut guard) = state.last_stderr.lock() {
+        guard.clear();
+    }
 
     let spawn_result = app.shell().sidecar("mc-dashboard-server").and_then(|cmd| {
         cmd.args(["--no-browser", "--desktop-mode", "--exit-on-stdin-eof"])
@@ -191,7 +337,11 @@ fn start_sidecar(app: &AppHandle) {
                         }
                         CommandEvent::Stderr(bytes) => {
                             let text = String::from_utf8_lossy(&bytes);
-                            eprintln!("[sidecar] {}", text.trim_end());
+                            let trimmed = text.trim_end();
+                            if !trimmed.is_empty() {
+                                eprintln!("[sidecar] {}", trimmed);
+                                push_stderr_lines(&app_handle_stdout.state::<SidecarState>(), trimmed);
+                            }
                         }
                         CommandEvent::Error(err) => {
                             eprintln!("[sidecar error] {}", err);
@@ -206,20 +356,23 @@ fn start_sidecar(app: &AppHandle) {
                             {
                                 *guard = None;
                             }
-                            let ready_already = app_handle_stdout
-                                .state::<SidecarState>()
+                            let state_ref = app_handle_stdout.state::<SidecarState>();
+                            let ready_already = state_ref
                                 .ready_url
                                 .lock()
                                 .map(|g| !g.is_empty())
                                 .unwrap_or(false);
                             if !ready_already {
-                                show_splash_error(
-                                    &app_handle_stdout,
-                                    &format!(
-                                        "เซิร์ฟเวอร์เบื้องหลังปิดตัวลงก่อนพร้อมใช้งาน (code: {:?})",
-                                        payload.code
-                                    ),
+                                let stderr_snapshot = state_ref
+                                    .last_stderr
+                                    .lock()
+                                    .map(|g| g.clone())
+                                    .unwrap_or_default();
+                                let msg = format_sidecar_termination_error(
+                                    payload.code,
+                                    &stderr_snapshot,
                                 );
+                                show_splash_error(&app_handle_stdout, &msg);
                             }
                             break;
                         }
@@ -338,7 +491,7 @@ async fn run_startup_update_and_launch(app: AppHandle) {
     set_splash_version(&app, &app_version);
     set_splash_status(
         &app,
-        "กำลังตรวจสอบอัปเดต...",
+        "กำลังตรวจสอบอัปเดต Voxelyth...",
         "กำลังเชื่อมต่อ GitHub Releases",
         None,
     );
@@ -375,7 +528,7 @@ async fn run_startup_update_and_launch(app: AppHandle) {
 
     set_splash_status(
         &app,
-        "กำลังเปิด MC Server Cockpit...",
+        "กำลังเปิด Voxelyth...",
         "กำลังเตรียมระบบจัดการเซิร์ฟเวอร์ Minecraft บนเครื่องของคุณ",
         None,
     );
@@ -510,6 +663,7 @@ pub fn run() {
                 child: Mutex::new(None),
                 ready_url: Mutex::new(String::new()),
                 splash_url: Mutex::new(splash_url),
+                last_stderr: Mutex::new(Vec::new()),
                 data_dir: data_dir.clone(),
                 update_in_progress: AtomicBool::new(true),
             });
@@ -565,7 +719,7 @@ pub fn run() {
             )?;
 
             let mut tray_builder = TrayIconBuilder::new()
-                .tooltip("MC Server Cockpit")
+                .tooltip("Voxelyth")
                 .menu(&menu)
                 .show_menu_on_left_click(false)
                 .on_menu_event(|app, event| match event.id.as_ref() {
@@ -634,7 +788,7 @@ pub fn run() {
             }
         })
         .build(tauri::generate_context!())
-        .expect("error while building MC Server Cockpit");
+        .expect("error while building Voxelyth");
 
     app.run(|app_handle, event| {
         if matches!(event, RunEvent::ExitRequested { .. } | RunEvent::Exit) {

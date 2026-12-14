@@ -417,7 +417,7 @@ export class UpdateService {
         method: 'GET',
         headers: {
           Accept: 'application/vnd.github+json',
-          'User-Agent': 'mc-dashboard-v2',
+          'User-Agent': 'Voxelyth',
         },
       },
       FETCH_TIMEOUT_MS,
@@ -776,7 +776,7 @@ export class UpdateService {
       exeUrl,
       {
         method: 'GET',
-        headers: { 'User-Agent': 'mc-dashboard-v2' },
+        headers: { 'User-Agent': 'Voxelyth' },
       },
       DOWNLOAD_TIMEOUT_MS,
     );
@@ -897,7 +897,7 @@ export class UpdateService {
       checksumUrl,
       {
         method: 'GET',
-        headers: { 'User-Agent': 'mc-dashboard-v2' },
+        headers: { 'User-Agent': 'Voxelyth' },
       },
       FETCH_TIMEOUT_MS,
     );
@@ -922,11 +922,11 @@ export class UpdateService {
 
     if (this.desktopMode) {
       const safeName = path
-        .basename(release.assetName || 'mc-server-cockpit-setup.exe')
+        .basename(release.assetName || 'voxelyth-setup.exe')
         .replace(/[^A-Za-z0-9._-]/g, '_');
       const installerPath = path.join(
         os.tmpdir(),
-        `mc-cockpit-update-${Date.now()}-${safeName}`,
+        `voxelyth-update-${Date.now()}-${safeName}`,
       );
       try {
         await this.downloadAndVerifyReleaseExe(

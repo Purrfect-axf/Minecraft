@@ -119,19 +119,15 @@ export function SetupWizard({
         aria-labelledby="setup-wizard-title"
       >
         <div className="flex items-center gap-3">
-          <div
-            className="w-11 h-11 rounded-xl flex items-center justify-center border shrink-0"
-            style={{
-              backgroundColor: 'var(--accent-soft)',
-              borderColor: 'rgba(59, 130, 246, 0.35)',
-              color: 'var(--accent-focus)',
-            }}
-          >
-            <Icons.Sparkles size={21} />
-          </div>
+          <img
+            src="/voxelyth-emblem.png"
+            alt="Voxelyth"
+            className="w-11 h-11 rounded-xl object-cover border shrink-0"
+            style={{ borderColor: 'rgba(56, 189, 248, 0.35)' }}
+          />
           <div>
             <h1 id="setup-wizard-title" className="text-lg font-semibold m-0">
-              ตั้งค่าเริ่มต้น
+              ตั้งค่าเริ่มต้น Voxelyth
             </h1>
             <p className="text-xs text-slate-400 m-0">
               {result

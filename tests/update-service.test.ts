@@ -536,7 +536,7 @@ describe('GitHub Auto-Update Engine (UpdateService + /api/update RBAC)', () => {
       if (url === 'https://api.github.com/repos/Purrfect-axf/Minecraft/releases/latest') {
         const headers = new Headers(init?.headers);
         expect(headers.get('Accept')).toBe('application/vnd.github+json');
-        expect(headers.get('User-Agent')).toBe('mc-dashboard-v2');
+        expect(headers.get('User-Agent')).toBe('Voxelyth');
         return new Response(
           JSON.stringify({
             tag_name: 'v2.1.0',

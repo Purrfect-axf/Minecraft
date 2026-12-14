@@ -81,19 +81,15 @@ export function AuthModal({
     >
       <div className="modal-box max-w-md p-6">
         <div className="flex items-center gap-3 mb-2">
-          <div
-            className="w-10 h-10 rounded-lg flex items-center justify-center border"
-            style={{
-              backgroundColor: 'var(--accent-soft)',
-              borderColor: 'rgba(59, 130, 246, 0.35)',
-              color: 'var(--accent-focus)',
-            }}
-          >
-            <Icons.Server size={20} />
-          </div>
+          <img
+            src="/voxelyth-emblem.png"
+            alt="Voxelyth"
+            className="w-10 h-10 rounded-lg object-cover border shrink-0"
+            style={{ borderColor: 'rgba(56, 189, 248, 0.35)' }}
+          />
           <div>
             <h1 id="auth-modal-title" className="text-lg font-semibold m-0">
-              MC Server Cockpit v2
+              Voxelyth
             </h1>
             <p className="text-xs text-slate-400 m-0">
               เข้าสู่ระบบจัดการเซิร์ฟเวอร์

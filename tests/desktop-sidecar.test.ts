@@ -144,11 +144,20 @@ describe('Desktop Sidecar Mode (MC_APP_ROOT, MC_DESKTOP_MODE, /api/health)', () 
     expect(body.port).toBe(server.port!);
   });
 
-  test('Tauri updater config, Splash UI helpers, and release workflow are properly wired', () => {
+  test('Voxelyth branding, Tauri updater config, Splash UI helpers, and release workflow are properly wired', () => {
     const projectRoot = path.resolve(import.meta.dir, '..');
+    const pkg = JSON.parse(
+      fs.readFileSync(path.join(projectRoot, 'package.json'), 'utf8'),
+    ) as { version?: string };
+    expect(pkg.version).toBe('2.2.0');
+
     const tauriConf = JSON.parse(
       fs.readFileSync(path.join(projectRoot, 'src-tauri', 'tauri.conf.json'), 'utf8'),
     ) as {
+      productName?: string;
+      version?: string;
+      identifier?: string;
+      app?: { windows?: Array<{ title?: string }> };
       bundle?: { createUpdaterArtifacts?: boolean };
       plugins?: {
         updater?: {
@@ -159,6 +168,10 @@ describe('Desktop Sidecar Mode (MC_APP_ROOT, MC_DESKTOP_MODE, /api/health)', () 
       };
     };
 
+    expect(tauriConf.productName).toBe('Voxelyth');
+    expect(tauriConf.version).toBe('2.2.0');
+    expect(tauriConf.identifier).toBe('com.purrfect.voxelyth');
+    expect(tauriConf.app?.windows?.[0]?.title).toBe('Voxelyth');
     expect(tauriConf.bundle?.createUpdaterArtifacts).toBe(true);
     expect(tauriConf.plugins?.updater?.pubkey).toBe(
       'dW50cnVzdGVkIGNvbW1lbnQ6IG1pbmlzaWduIHB1YmxpYyBrZXk6IDVCNEIzNzVBNzlFMkRDMDAKUldRQTNPSjVXamRMVzgvZDFUNkNmQ25wK2huLzY4YkxIc29MUkRxUW9CVDByU25GcUU3MkVzbkIK',
@@ -168,13 +181,26 @@ describe('Desktop Sidecar Mode (MC_APP_ROOT, MC_DESKTOP_MODE, /api/health)', () 
     ]);
     expect(tauriConf.plugins?.updater?.windows?.installMode).toBe('passive');
 
+    const cargoToml = fs.readFileSync(
+      path.join(projectRoot, 'src-tauri', 'Cargo.toml'),
+      'utf8',
+    );
+    expect(cargoToml).toContain('name = "voxelyth"');
+    expect(cargoToml).toContain('version = "2.2.0"');
+    expect(cargoToml).toContain('name = "voxelyth_lib"');
+
     const splashHtml = fs.readFileSync(
       path.join(projectRoot, 'src-tauri', 'splash', 'index.html'),
       'utf8',
     );
+    expect(splashHtml).toContain('voxelyth-logo.jpg');
+    expect(splashHtml).toContain('VOXELYTH');
     expect(splashHtml).toContain('window.__setSplashStatus');
     expect(splashHtml).toContain('window.__showStartupError');
     expect(splashHtml).not.toMatch(/https?:\/\//i);
+    expect(
+      fs.existsSync(path.join(projectRoot, 'src-tauri', 'splash', 'voxelyth-logo.jpg')),
+    ).toBe(true);
 
     const releaseYml = fs.readFileSync(
       path.join(projectRoot, '.github', 'workflows', 'release.yml'),
@@ -185,6 +211,57 @@ describe('Desktop Sidecar Mode (MC_APP_ROOT, MC_DESKTOP_MODE, /api/health)', () 
     expect(releaseYml).toContain('latest.json');
     expect(releaseYml).toContain('release/*.sig');
     expect(releaseYml).toContain('windows-x86_64');
-    expect(releaseYml).toContain('MC-Server-Cockpit-Setup.exe');
+    expect(releaseYml).toContain('Voxelyth-Setup.exe');
+    expect(releaseYml).toContain('voxelyth-win-x64-bundles');
+  });
+
+  test('dist/client/voxelyth-emblem.png exists and GET /voxelyth-emblem.png serves image/png with status 200', async () => {
+    const projectRoot = path.resolve(import.meta.dir, '..');
+    const builtEmblemPath = path.join(projectRoot, 'dist', 'client', 'voxelyth-emblem.png');
+    const sourceEmblemPath = path.join(projectRoot, 'assets', 'branding', 'voxelyth-emblem-128.png');
+    expect(fs.existsSync(builtEmblemPath)).toBe(true);
+
+    const tempRoot = await fsp.mkdtemp(path.join(os.tmpdir(), 'mc-v2-asset-'));
+    tempDirs.push(tempRoot);
+
+    const config = createConfig({
+      loadEnv: false,
+      isolatedEnv: true,
+      allowSetupMode: true,
+      appRoot: tempRoot,
+      envPath: path.join(tempRoot, '.env'),
+      serversPath: path.join(tempRoot, 'servers'),
+      dataDir: path.join(tempRoot, 'data'),
+      distDir: path.join(projectRoot, 'dist', 'client'),
+      host: '127.0.0.1',
+      port: 0,
+      desktopMode: true,
+      discoveryEnabled: false,
+    });
+
+    const runtime = createDashboardRuntime(config, {
+      sampleIntervalMs: 0,
+      externalScanIntervalMs: 0,
+      schedulerTickIntervalMs: 0,
+    });
+    const server: Server<WsClientData> = Bun.serve({
+      hostname: '127.0.0.1',
+      port: 0,
+      fetch(req, srv) {
+        return runtime.handleFetch(req, srv);
+      },
+      websocket: runtime.websocket,
+    });
+    cleanups.push(() => {
+      server.stop(true);
+      runtime.shutdown();
+    });
+
+    const res = await fetch(`http://127.0.0.1:${server.port}/voxelyth-emblem.png`);
+    expect(res.status).toBe(200);
+    expect(res.headers.get('content-type')).toBe('image/png');
+    const servedBytes = Buffer.from(await res.arrayBuffer());
+    const expectedBytes = fs.readFileSync(sourceEmblemPath);
+    expect(servedBytes.equals(expectedBytes)).toBe(true);
   });
 });

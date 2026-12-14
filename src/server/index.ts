@@ -133,7 +133,7 @@ export function startDashboardServer(): void {
   const radminIp = getRadminIp();
   const lanIp = getPreferredLanIp();
   console.log(
-    `MC Server Cockpit v2 listening on http://${config.host === '0.0.0.0' ? '127.0.0.1' : config.host}:${server.port}`,
+    `Voxelyth listening on http://${config.host === '0.0.0.0' ? '127.0.0.1' : config.host}:${server.port}`,
   );
   if (config.host === '0.0.0.0') {
     if (radminIp) {

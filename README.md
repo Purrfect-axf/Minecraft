@@ -1,11 +1,15 @@
-# MC Server Cockpit
+<p align="center">
+  <img src="assets/branding/voxelyth-logo-512.jpg" alt="Voxelyth" width="160" />
+</p>
+
+# Voxelyth — Minecraft Server Orchestrator
 
 แผงควบคุมเซิร์ฟเวอร์ Minecraft บน Windows แบบโปรแกรมเดสก์ท็อป (Tauri v2 + Bun Sidecar) คุมได้หลายเครื่องจากที่เดียว ติดตั้งง่าย มี System Tray และเช็กอัปเดตอัตโนมัติทุกครั้งที่เปิดโปรแกรม
 
 [![Release](https://img.shields.io/github/v/release/Purrfect-axf/Minecraft?label=release)](https://github.com/Purrfect-axf/Minecraft/releases/latest)
 [![Build](https://img.shields.io/github/actions/workflow/status/Purrfect-axf/Minecraft/release.yml?label=build)](https://github.com/Purrfect-axf/Minecraft/actions/workflows/release.yml)
 
-**[⬇ ดาวน์โหลดตัวติดตั้ง Windows (MC-Server-Cockpit_2.1.0_x64-setup.exe)](https://github.com/Purrfect-axf/Minecraft/releases/download/v2.1.0/MC-Server-Cockpit_2.1.0_x64-setup.exe)** · [ดูไฟล์ทั้งหมดในหน้า Release ล่าสุด (MSI / Portable / SHA-256)](https://github.com/Purrfect-axf/Minecraft/releases/latest)
+**[⬇ ดาวน์โหลด Voxelyth-Setup.exe (เวอร์ชันล่าสุด)](https://github.com/Purrfect-axf/Minecraft/releases/latest/download/Voxelyth-Setup.exe)** · [ดูไฟล์ทั้งหมดในหน้า Release (MSI / Portable / SHA-256)](https://github.com/Purrfect-axf/Minecraft/releases/latest)
 
 ---
 
@@ -32,16 +36,16 @@
 ```mermaid
 flowchart LR
     O["เครื่องเจ้าของ (Owner)"] -- "ส่ง owner-invite.json" --> F["เครื่องเพื่อน"]
-    F -- "เปิด .exe + ตั้งรหัสผ่าน" --> R["ลงทะเบียนอัตโนมัติ"]
+    F -- "เปิด Voxelyth + ตั้งรหัสผ่าน" --> R["ลงทะเบียนอัตโนมัติ"]
     R -- "Radmin VPN / LAN" --> O
-    GH["GitHub Releases"] -. "อัปเดต .exe" .-> F
+    GH["GitHub Releases"] -. "อัปเดตอัตโนมัติ" .-> F
 ```
 
 ### ฝั่งเพื่อน (เครื่องที่จะเปิดเซิร์ฟเวอร์)
 
 1. **เตรียมเครื่อง**: ลง **Java** ให้ตรงรุ่นเซิร์ฟเวอร์ (หรือติดตั้งผ่านตัวจัดการ Java ในแอป) และเข้าวง **Radmin VPN** เดียวกับเจ้าของ (หรืออยู่ LAN เดียวกัน)
-2. **ติดตั้งโปรแกรม**: โหลดและรันตัวติดตั้ง [`MC-Server-Cockpit_2.1.0_x64-setup.exe`](https://github.com/Purrfect-axf/Minecraft/releases/download/v2.1.0/MC-Server-Cockpit_2.1.0_x64-setup.exe) (หรือดูตัวเลือก `.msi` / แบบพกพา `mc-dashboard-win-x64.exe` ที่ [Releases](https://github.com/Purrfect-axf/Minecraft/releases/latest))
-3. **เปิดและเชื่อมต่อ**: เปิด **MC Server Cockpit** จาก Shortcut บน Desktop / Start Menu → ตั้งรหัสผ่าน → วางโค้ดเชิญ `MCINVITE:v1:...` จากเจ้าของ (หรือวาง `owner-invite.json` คู่กับไฟล์ `.exe` หากใช้แบบพกพา) → กด **เริ่มต้นใช้งาน**
+2. **ติดตั้งโปรแกรม**: ดาวน์โหลดและรันตัวติดตั้ง [`Voxelyth-Setup.exe`](https://github.com/Purrfect-axf/Minecraft/releases/latest/download/Voxelyth-Setup.exe) (หรือดูตัวเลือก `.msi` / แบบพกพา `mc-dashboard-win-x64.exe` จากหน้า [Releases ล่าสุด](https://github.com/Purrfect-axf/Minecraft/releases/latest))
+3. **เปิดและเชื่อมต่อ**: เปิด **Voxelyth** จาก Shortcut บน Desktop / Start Menu → ตั้งรหัสผ่าน → วางโค้ดเชิญ `MCINVITE:v1:...` จากเจ้าของ (หรือวาง `owner-invite.json` คู่กับไฟล์ `.exe` หากใช้แบบพกพา) → กด **เริ่มต้นใช้งาน**
 
 เสร็จแล้วเครื่องจะโผล่บน Sidebar ของเจ้าของทันที ถ้าตอนนั้นเครื่องเจ้าของปิดอยู่ โปรแกรมจะลองส่งซ้ำเองจนกว่าจะเชื่อมได้
 

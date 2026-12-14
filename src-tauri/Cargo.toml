@@ -1,12 +1,12 @@
 [package]
-name = "mc-server-cockpit"
-version = "2.1.0"
-description = "MC Server Cockpit v2 Desktop Application"
+name = "voxelyth"
+version = "2.2.0"
+description = "Voxelyth - Minecraft Server Orchestrator"
 authors = ["Purrfect"]
 edition = "2021"
 
 [lib]
-name = "mc_server_cockpit_lib"
+name = "voxelyth_lib"
 crate-type = ["staticlib", "cdylib", "rlib"]
 
 [build-dependencies]

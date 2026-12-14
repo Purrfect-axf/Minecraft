@@ -353,18 +353,14 @@ export function AppShell({
         >
           {!collapsed ? (
             <div className="flex items-center gap-2.5 min-w-0">
-              <div
-                className="w-8 h-8 rounded-lg flex items-center justify-center border shrink-0"
-                style={{
-                  backgroundColor: 'var(--accent-soft)',
-                  borderColor: 'var(--accent-soft-border)',
-                  color: 'var(--accent-light)',
-                }}
-              >
-                <Icons.Server size={16} />
-              </div>
+              <img
+                src="/voxelyth-emblem.png"
+                alt="Voxelyth"
+                className="w-8 h-8 rounded-lg object-cover border shrink-0"
+                style={{ borderColor: 'var(--accent-soft-border)' }}
+              />
               <span className="font-bold tracking-tight text-sm text-[var(--text-primary)] truncate">
-                MC Cockpit
+                Voxelyth
               </span>
             </div>
           ) : null}
@@ -742,7 +738,7 @@ export function AppShell({
       ? `ระบบ / ${SYSTEM_LABELS[activeSystemSubTab] || 'ตั้งค่าระบบ'}`
       : activeSummary
         ? `${activeSummary.name} / ${TAB_LABELS[activeTab] || 'ภาพรวม'}`
-        : 'MC Cockpit';
+        : 'Voxelyth';
 
   return (
     <div className="min-h-screen flex bg-[var(--bg-canvas)] text-[var(--text-primary)]">
